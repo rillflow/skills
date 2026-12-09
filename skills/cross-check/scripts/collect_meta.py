@@ -11,10 +11,11 @@ import glob
 import json
 import os
 import re
+import sys
 
 from claude_events import read_claude, DEFAULT_OPUS, FABLE_MODELS
 
-DEFAULT_HOOK_REPLY = r"点検しました|修正が必要な箇所はありません|점검했습니다|고칠 것이 없습니다"
+# 点検の返答の定型句。環境変数CROSS_CHECK_HOOK_REPLYが未設定または空なら、検出と復元を行わない。
 MAX_HOOK_REPLY_CHARS = 400
 CLAUDE_ERROR_KEYS = (
     "error_kind", "error_status", "error_origin", "is_api_error_message",
@@ -99,9 +100,22 @@ def collect_codex(meta: dict, out: str, errtxt: str, hook_reply: str) -> None:
             meta["effort_source"] = "stderr header reasoning effort"
 
 
+def hook_reply_error(hook_reply: str) -> str | None:
+    """CROSS_CHECK_HOOK_REPLYの値を検証する。不正な正規表現と空文字列に一致する値は設定の誤りとする。"""
+    if not hook_reply:
+        return None
+    try:
+        pattern = re.compile(hook_reply)
+    except re.error as ex:
+        return f"CROSS_CHECK_HOOK_REPLY is not a valid regular expression: {ex}"
+    if pattern.fullmatch(""):
+        return "CROSS_CHECK_HOOK_REPLY matches the empty string"
+    return None
+
+
 def is_hook_reply(text: str, hook_reply: str) -> bool:
-    """点検の定型句と句読点だけで構成された短い応答を判定する。"""
-    return bool(text and len(text) < MAX_HOOK_REPLY_CHARS
+    """点検の定型句と句読点だけで構成された短い応答を判定する。定型句が空なら常にFalse。"""
+    return bool(hook_reply and text and len(text) < MAX_HOOK_REPLY_CHARS
                 and re.fullmatch(rf"(?:(?:{hook_reply})[\s。.!！?？]*)+", text))
 
 
@@ -159,6 +173,8 @@ def collect_claude(meta: dict, out: str, raw: str, timed_out: bool, hook_reply: 
 
 def collect(args: argparse.Namespace) -> tuple[dict, int]:
     exit_code = args.exit_code
+    hook_error = hook_reply_error(args.hook_reply)
+    hook_reply = "" if hook_error else args.hook_reply
     timed_out = args.timed_out
     runner_note = None
     runner = None
@@ -225,16 +241,18 @@ def collect(args: argparse.Namespace) -> tuple[dict, int]:
         "artifact_errors": runner.get("artifact_errors", []) if runner else [],
         "cli_returncode": runner.get("cli_returncode") if runner else None,
     }
+    if hook_error:
+        add_note(meta, hook_error)
     errtxt = read_text(args.err)
     if args.side == "codex":
-        collect_codex(meta, args.out, errtxt, args.hook_reply)
+        collect_codex(meta, args.out, errtxt, hook_reply)
     else:
-        forced = collect_claude(meta, args.out, args.raw, timed_out, args.hook_reply)
+        forced = collect_claude(meta, args.out, args.raw, timed_out, hook_reply)
         if forced is not None and exit_code == 0:
             exit_code = forced
 
     body = read_text(args.out)
-    output_unverified = is_hook_reply(body.strip(), args.hook_reply)
+    output_unverified = is_hook_reply(body.strip(), hook_reply)
     if output_unverified:
         add_note(meta, "hook check reply could not be matched to a preceding final response; original .out preserved")
     attempts = meta["attempts"]
@@ -256,7 +274,9 @@ def collect(args: argparse.Namespace) -> tuple[dict, int]:
     if meta["effort"] is not None:
         meta["effort_mismatch"] = meta["effort"] != meta["effort_requested"]
 
-    if timed_out:
+    if hook_error:
+        meta["status"], exit_code = "usage_error", 2
+    elif timed_out:
         meta["status"], exit_code = "timeout", 124
     elif meta["artifact_errors"]:
         meta["status"] = "error"
@@ -302,11 +322,20 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--err", required=True)
     p.add_argument("--raw", required=True)
     p.add_argument("--meta", required=True)
-    p.add_argument("--hook-reply", default=os.environ.get("CROSS_CHECK_HOOK_REPLY", DEFAULT_HOOK_REPLY))
+    p.add_argument("--hook-reply", default=os.environ.get("CROSS_CHECK_HOOK_REPLY", ""))
     return p.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv == ["--check-hook-reply"]:
+        # ask.shがCLIを起動する前に、CROSS_CHECK_HOOK_REPLYの設定の誤りを検出する。
+        error = hook_reply_error(os.environ.get("CROSS_CHECK_HOOK_REPLY", ""))
+        if error:
+            print(error, file=sys.stderr)
+            return 2
+        return 0
     args = parse(argv)
     meta, code = collect(args)
     with open(args.meta, "w", encoding="utf-8") as f:

@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,11 @@ class FableAvailabilityTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.fixture = ROOT / 'tests/fixtures/claude-fable-model-credits.jsonl'
+        # 開発者の環境変数とセッション記録に依存しないよう、HOMEと点検の返答の定型句を分離する。
+        home = self.root / 'home'; home.mkdir()
+        env = patch.dict(os.environ, {'HOME': str(home)})
+        env.start(); self.addCleanup(env.stop)
+        os.environ.pop('CROSS_CHECK_HOOK_REPLY', None)
 
     def events(self):
         return [json.loads(line) for line in self.fixture.read_text().splitlines()]
