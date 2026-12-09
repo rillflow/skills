@@ -60,7 +60,8 @@ class CollectMetaTest(unittest.TestCase):
         self.env.stop()
         self.tmp.cleanup()
 
-    def args(self, side, *, model="", exit_code=0, timed_out=False, out_text="", err_text="", raw=None):
+    def args(self, side, *, model="", exit_code=0, timed_out=False, out_text="", err_text="", raw=None,
+             hook_reply=None):
         base = self.root / side
         (base.parent).mkdir(exist_ok=True)
         out, err, rawp, meta = (str(base) + s for s in (".out", ".err", ".raw.json", ".meta.json"))
@@ -76,6 +77,8 @@ class CollectMetaTest(unittest.TestCase):
         ]
         if timed_out:
             argv.append("--timed-out")
+        if hook_reply is not None:
+            argv += ["--hook-reply", hook_reply]
         return collect_meta.parse(argv)
 
     def write_rollout(self, messages, model="gpt-test", effort="high", *, phase_schema=False):
@@ -284,6 +287,18 @@ class CollectMetaTest(unittest.TestCase):
                 self.assertEqual(Path(args.out).read_text(), expected)
                 self.assertEqual(code, 0 if expected == BODY else 6)
                 self.assertEqual(json.loads(Path(args.raw).read_text()), raw)
+
+    def test_claude_hook_reply_honors_configured_pattern(self):
+        custom = "CHECKED-OK"
+        actual = {"type": "result", "session_id": "s1", "result": BODY, "modelUsage": {"claude-test": {}}}
+        for reply, expected, code in ((custom, BODY, 0), ("点検しました。", "点検しました。", 0)):
+            with self.subTest(reply=reply):
+                raw = dict(actual, result=reply)
+                args = self.args("claude", model="claude-test", raw=raw, err_text=json.dumps(actual),
+                                 hook_reply=custom)
+                meta, got = collect_meta.collect(args)
+                self.assertEqual(Path(args.out).read_text(), expected)
+                self.assertEqual((got, meta["status"]), (code, "ok"))
 
     def test_missing_terminal_result_never_promotes_progress_or_recovers_it(self):
         progress = {'type': 'assistant', 'session_id': 's1', 'message': {'content': [

@@ -20,6 +20,21 @@ assert SPEC and SPEC.loader
 SPEC.loader.exec_module(run_cli)
 
 
+class AskModelListTest(unittest.TestCase):
+    def test_fable_models_in_ask_sh_match_claude_events(self):
+        import re
+        from claude_events import DEFAULT_FABLE, DEFAULT_OPUS, FABLE_MODELS
+        text = SCRIPT.read_text(encoding="utf-8")
+        default = re.search(r'\[ -n "\$MODEL" \] \|\| MODEL="([^"]+)"', text)
+        case = re.search(r'^\s*(claude-fable[^)]*)\) POLICY_ARGS=\(.*--fallback-model (\S+)\)', text, re.M)
+        self.assertIsNotNone(default)
+        self.assertIsNotNone(case)
+        self.assertEqual(default.group(1), DEFAULT_FABLE)
+        self.assertEqual(frozenset(case.group(1).split("|")), FABLE_MODELS)
+        self.assertEqual(case.group(2), DEFAULT_OPUS)
+        self.assertIn(DEFAULT_FABLE, FABLE_MODELS)
+
+
 class AskTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

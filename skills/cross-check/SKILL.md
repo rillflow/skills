@@ -137,9 +137,9 @@ scripts/ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--t
 - 各試行の`fallback_eligible`は切り替え条件の成立、`fallback_reason`は原因を表す。`fable_request_usage_limit`と`fable_request_model_requires_usage_credits`を区別し、元の`error_kind`も保持する。互換フィールドの`quota_eligible`は使用上限の場合だけtrueにする。meta最上位の`fallback_reason`は、実際に切り替えた場合の原因である。
 - `--model`の値は観測したモデルIDと完全一致で比較する。別名や接尾辞は補完しない。Claudeの`modelUsage`に複数のIDがある場合は、指定したIDが含まれるかを確認する。
 - effortは、Claudeには`claude -p --effort`、Codexには`-c model_reasoning_effort`で渡す。実際のeffortはCodexのrolloutとClaudeのセッション記録から読み、依頼と異なれば`effort_mismatch`をtrueにする。effortの不一致は終了コードを変えない。
-- Codex側で書き込み後の点検を求めるフックなどが動くと、最後の応答が短い点検の返答になる場合がある。400字未満で、点検の定型句と句読点だけの応答を復元の対象にする。定型句の正規表現は環境変数`CROSS_CHECK_HOOK_REPLY`で変更できる。
-- 復元にはrolloutの`response_item`にある`assistant`の最終応答だけを使う。`channel=final`、またはchannelが無い場合の`phase=final_answer`で識別する。両方の値が矛盾するメッセージは使わない。最後に記録された最終応答が`.out`と一致すれば、点検の返答を除いた直前の最終応答を長さに関係なく復元する。復元先は`.out`とし、元の応答を`.out.hook`に残す。復元できなければ元の`.out`を保持し、状態を`output_unverified`にする。途中の検討・進捗や、最終応答と識別できないメッセージは復元に使わない。
-- 終了コードは、成功0、時間切れ124、使い方の誤り2、応答本文なし3、モデル未確認4、モデル不一致（拒否・代替）5、応答復元不可6、それ以外はCLIの終了コードである。時間切れ・モデル不一致・CLIの失敗・応答本文なし・モデル未確認は、応答復元不可より優先する。
+- 書き込み後の点検を求めるフックなどが動くと、Codex側・Claude側とも最後の応答が短い点検の返答になる場合がある。400字未満で、点検の定型句と句読点だけの応答を復元の対象にする。定型句の正規表現は環境変数`CROSS_CHECK_HOOK_REPLY`で変更でき、両側の判定に同じ値を使う。
+- Codex側の復元にはrolloutの`response_item`にある`assistant`の最終応答だけを使う。`channel=final`、またはchannelが無い場合の`phase=final_answer`で識別する。両方の値が矛盾するメッセージは使わない。最後に記録された最終応答が`.out`と一致すれば、点検の返答を除いた直前の最終応答を長さに関係なく復元する。復元先は`.out`とし、元の応答を`.out.hook`に残す。復元できなければ元の`.out`を保持し、状態を`output_unverified`にする。途中の検討・進捗や、最終応答と識別できないメッセージは復元に使わない。
+- 終了コードは、成功0、時間切れ124、使い方の誤り2、応答本文なし3、モデル未確認4、モデル不一致（拒否・代替）5、応答復元不可6である。成果物エラー（`artifact_errors`）・状態JSON不正（`runner_state=invalid`）・終了処理の失敗（`cleanup_error`）・それ以外のCLIの失敗はCLIの終了コードを返し、その値が0なら1を返す。判定は時間切れ、成果物エラー、状態JSON不正、終了処理の失敗、モデル不一致、CLIの失敗、応答本文なし、モデル未確認、応答復元不可の順に優先する。
 - Claude側は`--output-format stream-json --verbose`の原本を保存する。`scripts/claude_events.py`は公開のtext・構造化エラー・最終resultだけを回答や判定に使い、thinkingを回答へ混ぜない。Fableを要求した実行では`.attempt-1.raw.json`・`.attempt-1.out`・`.attempt-1.err`を残し、二度目があれば同様に`.attempt-2.*`を残す。共通の`.out`は最終試行の回答である。
 - metaの確定は`scripts/collect_meta.py`が行う。Claudeの最終回答が点検の定型句だけの場合、stderrにある構造化された最終resultから復元できる。同じsession_idと、空でないmodelUsageのモデルID一覧が一致する必要がある。通常のstderr文字列だけでは復元しない。確認できなければ終了コード6とし、原本を保持する。
 - `scripts/run_cli.py`はCLIの出力を指定ファイルへ書き、終了コード・時間切れ・起動エラーのJSONだけを`ask.sh`へ返す。helperの終了コードは、CLIの終了コード、シグナル終了なら128+シグナル番号、時間切れなら124とする。状態JSONの原文は`.meta.json`の`runner_result_raw`に保存し、別の状態ファイルは作成しない。

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ask.shの実行結果から応答本文とmetaを確定する。
 
-Codexはrollout、Claudeは--output-format jsonの出力とセッション記録から、
+Codexはrollout、Claudeは--output-format stream-json --verboseの出力とセッション記録から、
 実際に使われたモデルとeffortを読み取る。終了コードはask.shの規約に従う。
 """
 from __future__ import annotations
@@ -16,6 +16,10 @@ from claude_events import read_claude, DEFAULT_OPUS, FABLE_MODELS
 
 DEFAULT_HOOK_REPLY = r"点検しました|修正が必要な箇所はありません|점검했습니다|고칠 것이 없습니다"
 MAX_HOOK_REPLY_CHARS = 400
+CLAUDE_ERROR_KEYS = (
+    "error_kind", "error_status", "error_origin", "is_api_error_message",
+    "rate_limit_info", "rate_limit_events", "rate_limit_events_safe", "error_details",
+    "is_error", "valid", "schema_errors", "error_params_empty", "error_params")
 REJECT = re.compile(
     r"unrecognized_model|issue with the selected model|model is not supported"
     r"|Model metadata for `[^`]+` not found"
@@ -115,30 +119,26 @@ def replace_hook_reply(meta: dict, out: str, messages: list[str], hook_reply: st
     add_note(meta, "last message was a hook check reply; .out holds the preceding final response, original in .out.hook")
 
 
-def collect_claude(meta: dict, out: str, raw: str, timed_out: bool) -> int | None:
+def collect_claude(meta: dict, out: str, raw: str, timed_out: bool, hook_reply: str) -> int | None:
     meta["raw"] = raw
     parsed = read_claude(raw)
     if not parsed["valid"]:
-        meta["claude_error"] = {k: parsed[k] for k in (
-            "error_kind", "error_status", "error_origin", "is_api_error_message",
-            "rate_limit_info", "rate_limit_events", "rate_limit_events_safe", "error_details", "is_error", "valid", "schema_errors", "error_params_empty", "error_params")}
+        meta["claude_error"] = {k: parsed[k] for k in CLAUDE_ERROR_KEYS}
         if not timed_out:
             add_note(meta, "claude output has no valid terminal result: " + ", ".join(parsed["schema_errors"]))
         return None
-    if not parsed["is_error"] and is_hook_reply(parsed["body"].strip(), DEFAULT_HOOK_REPLY):
+    if not parsed["is_error"] and is_hook_reply(parsed["body"].strip(), hook_reply):
         recovered = read_claude(meta["err"])
         if (recovered["valid"] and not recovered["mixed_sessions"] and not parsed["mixed_sessions"]
                 and not recovered["is_error"] and recovered["body"].strip()
-                and not is_hook_reply(recovered["body"].strip(), DEFAULT_HOOK_REPLY)
+                and not is_hook_reply(recovered["body"].strip(), hook_reply)
                 and recovered["session_id"] and recovered["session_id"] == parsed["session_id"]
                 and recovered["models"] and recovered["models"] == parsed["models"]):
             parsed = recovered
             add_note(meta, "hook reply replaced by an attested terminal result from structured stderr; raw sources preserved")
     sid = parsed["session_id"]
     meta["session_id"] = sid
-    meta["claude_error"] = {k: parsed[k] for k in (
-        "error_kind", "error_status", "error_origin", "is_api_error_message",
-        "rate_limit_info", "rate_limit_events", "rate_limit_events_safe", "error_details", "is_error", "valid", "schema_errors", "error_params_empty", "error_params")}
+    meta["claude_error"] = {k: parsed[k] for k in CLAUDE_ERROR_KEYS}
     if parsed["models"]:
         meta["model_observed"] = ",".join(parsed["models"])
         meta["model_observed_source"] = "claude terminal result modelUsage"
@@ -229,7 +229,7 @@ def collect(args: argparse.Namespace) -> tuple[dict, int]:
     if args.side == "codex":
         collect_codex(meta, args.out, errtxt, args.hook_reply)
     else:
-        forced = collect_claude(meta, args.out, args.raw, timed_out)
+        forced = collect_claude(meta, args.out, args.raw, timed_out, args.hook_reply)
         if forced is not None and exit_code == 0:
             exit_code = forced
 

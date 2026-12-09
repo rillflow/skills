@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cross-check: 相手のモデルのCLIを非対話で1回呼び、応答・stderr・metaを残す。
 # 使い方: ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--timeout <秒>] [--model <id>] [--effort <low|medium|high|xhigh>]
-# 終了コード: 0 成功 / 124 時間切れ / 2 使い方の誤り / 3 応答本文なし / 4 モデル未確認 / 5 モデル不一致(拒否・代替) / 6 応答復元不可 / それ以外はCLIの終了コード
+# 終了コード: 0 成功 / 124 時間切れ / 2 使い方の誤り / 3 応答本文なし / 4 モデル未確認 / 5 モデル不一致(拒否・代替) / 6 応答復元不可 / それ以外はCLIの終了コード(成果物エラー・状態JSON不正・終了処理の失敗では0の場合も1)。優先順はSKILL.mdの終了コードの項を参照
 set -u
 
 usage() { sed -n '3,4p' "$0" | sed 's/^# //' >&2; exit 2; }

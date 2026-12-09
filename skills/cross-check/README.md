@@ -40,7 +40,7 @@ npx skills add rillflow/skills --skill cross-check
 - `scripts/claude_events.py`: 公開イベントから回答と、使用上限またはモデル別credits要求の構造化エラーを読み取る
 - `scripts/collect_meta.py`: 実際に使われたモデルとeffortを実行ログから確認し、終了コードを決める
 
-Codexの点検への返答から本文を復元できない場合は、元の`.out`を保持して終了コード6（`output_unverified`）を返します。CLIの失敗や時間切れなどがある場合は、その状態を優先します。未対応オプションによるCLIの失敗も、`.err`とmetaの`error`に残ります。復元条件と終了コードは[SKILL.md](SKILL.md)で説明しています。
+点検への返答から本文を復元できない場合は、元の`.out`を保持して終了コード6（`output_unverified`）を返します。CLIの失敗や時間切れなどがある場合は、その状態を優先します。未対応オプションによるCLIの失敗も、`.err`とmetaの`error`に残ります。復元条件と終了コードは[SKILL.md](SKILL.md)で説明しています。
 
 モデルの判断が正しいことは保証しません。台帳は、何が根拠で変わり何が判断で残ったかを追えるようにするための記録です。
 
