@@ -29,7 +29,17 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG_PATH = ROOT / "references" / "triz-catalog.json"
 SOURCE_INDEX_PATH = ROOT / "references" / "source-index.json"
+MATRIZ_PER_PAGE = 100
 MATRIZ_REST_URL = "https://wiki.matriz.org/wp-json/wp/v2/docs?per_page=100&page={}"
+# 公開wikiの文書数は変わりうる。pageは尽きるまで読むが、応答の異常で
+# 取得が止まらなくならないよう上限を置く。
+MATRIZ_MAX_PAGES = 20
+# 1応答の上限。page上限と掛け合わせても読み込み量が決まるよう、応答ごとに制限する。
+MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+# 40原理・76標準は、それぞれ1文書の本文に全項目が見出しとして並んでいる。
+# 「Inventive principle」(6023)と「Standard inventive solutions (SIS)」(8094)である。
+# source-index.jsonはこの役割を持たないため、ここで1か所に定める。
+SECTION_SOURCE_DOCUMENTS = {"principles": "6023", "standards": "8094"}
 ARIZ_URL = "https://www.altshuller.ru/triz/ariz85v-{}.asp"
 MANIFEST_NAME = "manifest.json"
 USER_AGENT = "ideation-triz-source-cache/1.0 (+https://wiki.matriz.org/)"
@@ -147,14 +157,38 @@ def load_catalog() -> dict[str, list[str]]:
 
 
 def load_source_index() -> dict[str, Any]:
+    """期待する文書集合の正本。件数とIDはこのfileから取り、programに固定しない。"""
     index = read_json(SOURCE_INDEX_PATH)
     documents = index.get("documents", [])
-    if index.get("schema_version") != 1 or len(documents) != 103:
-        raise SourceFormatError("source-index.jsonは103文書snapshotを含む必要があります")
+    count = index.get("document_count")
+    if index.get("schema_version") != 1 or not isinstance(count, int) or len(documents) != count:
+        raise SourceFormatError("source-index.jsonのdocument_countとdocumentsの件数が一致しません")
     ids = [str(document["id"]) for document in documents]
-    if len(set(ids)) != 103:
+    if len(set(ids)) != count:
         raise SourceFormatError("source-index.jsonに重複document IDがあります")
+    missing_sources = sorted(set(SECTION_SOURCE_DOCUMENTS.values()) - set(ids))
+    if missing_sources:
+        raise SourceFormatError(f"source-index.jsonに原理・標準の文書がありません: {missing_sources}")
     return index
+
+
+def document_id_order(identifier: str) -> tuple[int, str]:
+    return (len(identifier), identifier)
+
+
+def indexed_document_ids(source_index: dict[str, Any]) -> list[str]:
+    return [str(document["id"]) for document in source_index["documents"]]
+
+
+def matriz_page_source_ids(manifest: dict[str, Any]) -> list[str]:
+    """manifestに記録されたMATRIZ pageのsource IDを、page番号順に返す。"""
+    sources = manifest.get("sources")
+    if not isinstance(sources, list):
+        return []
+    return [
+        str(source.get("id")) for source in sources
+        if isinstance(source, dict) and str(source.get("id", "")).startswith("matriz-docs-")
+    ]
 
 
 def http_get(url: str) -> tuple[bytes, dict[str, str]]:
@@ -163,11 +197,19 @@ def http_get(url: str) -> tuple[bytes, dict[str, str]]:
     for attempt in range(2):  # timeoutだけ1回再試行する。証明書・HTTP・接続拒否は再試行しない。
         try:
             with urlopen(request, timeout=30) as response:
-                return response.read(), {name.lower(): value for name, value in response.headers.items()}
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+                headers = {name.lower(): value for name, value in response.headers.items()}
         except OSError as error:  # URLErrorとssl.SSLErrorもここで捕まる。
             last_error = classify_fetch_error(url, error)
             if last_error.category != "timeout" or attempt == 1:
                 raise last_error from error
+            continue
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise SourceFetchError(
+                "response-too-large", url, f"応答が上限{MAX_RESPONSE_BYTES} bytesを超えました",
+                "URLが想定した文書を返しているか確認する。正しい応答なら上限MAX_RESPONSE_BYTESを見直す",
+            )
+        return body, headers
     raise last_error  # pragma: no cover
 
 
@@ -342,17 +384,38 @@ def cache_path(cache: Path, group: str, identifier: str) -> Path:
     return cache / group / f"{identifier}.json"
 
 
-def remove_legacy_artifacts(cache: Path, catalog: dict[str, list[str]]) -> None:
-    """明示的なrefresh時だけ、version 1が残した既知の派生fileを除く。"""
+def remove_legacy_artifacts(
+    cache: Path, catalog: dict[str, list[str]], source_index: dict[str, Any]
+) -> None:
+    """明示的なrefresh時だけ、version 1が残した既知の派生fileと、期待集合外の派生fileを除く。
+
+    期待集合外のfileが残るとartifact hashの照合が毎回失敗し、refreshしても回復しない。
+    削除はcache直下の各folderの中に限り、symlinkのfolderはたどらない。
+    """
     for identifier in catalog["ariz"]:
         legacy_path = cache / "raw" / f"ariz85v-{identifier}.html.json"
         if legacy_path.exists():
             legacy_path.unlink()
+    expected = {
+        "documents": set(indexed_document_ids(source_index)),
+        "principles": set(catalog["principles"]),
+        "standards": set(catalog["standards"]),
+        "ariz": set(catalog["ariz"]),
+    }
+    for group, identifiers in expected.items():
+        directory = cache / group
+        if directory.is_symlink() or not directory.is_dir():
+            continue
+        for path in directory.iterdir():
+            if path.suffix == ".json" and path.stem not in identifiers and not path.is_dir():
+                path.unlink()  # symlinkはlink自体を削除し、参照先には触れない。
 
 
-def expected_artifact_paths(catalog: dict[str, list[str]], source_index: dict[str, Any]) -> set[str]:
+def expected_artifact_paths(
+    catalog: dict[str, list[str]], source_index: dict[str, Any], page_count: int
+) -> set[str]:
     """complete cacheに必ず存在する、manifest以外の全fileを返す。"""
-    paths = {"raw/matriz-docs-1.json", "raw/matriz-docs-2.json"}
+    paths = {f"raw/matriz-docs-{page}.json" for page in range(1, page_count + 1)}
     paths.update(f"documents/{document['id']}.json" for document in source_index["documents"])
     paths.update(f"principles/{identifier}.json" for identifier in catalog["principles"])
     paths.update(f"standards/{identifier}.json" for identifier in catalog["standards"])
@@ -387,7 +450,7 @@ def verify_complete_cache(
     if manifest.get("schema_version") != 2 or manifest.get("complete") is not True:
         raise CacheStateError("cacheは完全なschema version 2のmanifestではありません")
     expected_counts = {
-        "document_count": 103,
+        "document_count": source_index["document_count"],
         "principle_count": 40,
         "standard_count": 76,
         "ariz_part_count": 9,
@@ -399,21 +462,41 @@ def verify_complete_cache(
     if manifest.get("source_index_sha256") != sha256(SOURCE_INDEX_PATH.read_bytes()):
         raise CacheStateError("source-index.jsonのfingerprintがcacheと一致しません")
 
-    expected_paths = expected_artifact_paths(catalog, source_index)
+    # page数は取得時の公開wikiで決まるため、manifestの記録から復元する。
+    # 旧版のcacheはpage 1・2の2件を記録しており、同じ規則で検証できる。
+    page_ids = matriz_page_source_ids(manifest)
+    page_count = len(page_ids)
+    if not 1 <= page_count <= MATRIZ_MAX_PAGES or page_ids != [
+        f"matriz-docs-{page}" for page in range(1, page_count + 1)
+    ]:
+        raise CacheStateError("manifestのMATRIZ page記録が1からの連番ではありません")
+    # 索引にない公開文書の記録。旧版のmanifestにはfieldがなく、空として扱う。
+    extra_ids = manifest.get("extra_document_ids", [])
+    if (
+        not isinstance(extra_ids, list)
+        or not all(isinstance(identifier, str) for identifier in extra_ids)
+        or len(set(extra_ids)) != len(extra_ids)
+        or set(extra_ids) & set(indexed_document_ids(source_index))
+        or manifest.get("extra_document_count", len(extra_ids)) != len(extra_ids)
+    ):
+        raise CacheStateError("manifestの索引外文書の記録が不正です")
+
+    expected_paths = expected_artifact_paths(catalog, source_index, page_count)
     actual_hashes = artifact_hashes(cache, expected_paths)
     recorded_hashes = manifest.get("artifact_sha256")
     if not isinstance(recorded_hashes, dict) or recorded_hashes != actual_hashes:
         raise CacheStateError("cache artifactのSHA-256がmanifestと一致しません")
 
     sources = manifest.get("sources")
-    if not isinstance(sources, list) or len(sources) != 11:
+    if not isinstance(sources, list) or len(sources) != page_count + len(catalog["ariz"]):
         raise CacheStateError("manifestのsource record数が一致しません")
     expected_source_urls = {
-        **{f"matriz-docs-{page}": MATRIZ_REST_URL.format(page) for page in (1, 2)},
+        **{f"matriz-docs-{page}": MATRIZ_REST_URL.format(page) for page in range(1, page_count + 1)},
         **{f"ariz85v-{identifier}": ARIZ_URL.format(identifier) for identifier in catalog["ariz"]},
     }
     if {source.get("id") for source in sources} != set(expected_source_urls):
         raise CacheStateError("manifestのsource ID集合が一致しません")
+    remote_document_count = 0
     for source in sources:
         source_id = source.get("id")
         raw_path = source.get("raw_path")
@@ -424,9 +507,12 @@ def verify_complete_cache(
         if source.get("sha256") != actual_hashes[raw_path]:
             raise CacheStateError("保存したresponse bytesのSHA-256がmanifestと一致しません")
         if source_id.startswith("matriz-docs-"):
-            expected_count = 100 if source_id.endswith("-1") else 3
-            if source.get("document_count") != expected_count:
-                raise CacheStateError("manifestのMATRIZ page document countが一致しません")
+            page_document_count = source.get("document_count")
+            if not isinstance(page_document_count, int) or not 0 < page_document_count <= MATRIZ_PER_PAGE:
+                raise CacheStateError("manifestのMATRIZ page document countが不正です")
+            remote_document_count += page_document_count
+    if remote_document_count != source_index["document_count"] + len(extra_ids):
+        raise CacheStateError("MATRIZ pageの文書数が索引の文書数と索引外文書数の和と一致しません")
 
 
 def fetch_cache(cache: Path, refresh: bool, fetcher: FetchFunction = http_get) -> dict[str, Any]:
@@ -440,7 +526,7 @@ def fetch_cache(cache: Path, refresh: bool, fetcher: FetchFunction = http_get) -
 
     cache.mkdir(parents=True, exist_ok=True)
     if refresh:
-        remove_legacy_artifacts(cache, catalog)
+        remove_legacy_artifacts(cache, catalog, source_index)
     manifest: dict[str, Any] = {
         "schema_version": 2,
         "complete": False,
@@ -455,37 +541,93 @@ def fetch_cache(cache: Path, refresh: bool, fetcher: FetchFunction = http_get) -
     try:
         fetched_at = utc_now()
         remote_documents: list[dict[str, Any]] = []
-        for page in (1, 2):
+        page_count = 0
+        total_pages: str | None = None
+        for page in range(1, MATRIZ_MAX_PAGES + 2):
+            if page > MATRIZ_MAX_PAGES:
+                raise SourceFormatError(
+                    f"MATRIZ RESTが{MATRIZ_MAX_PAGES} pageを超えました。応答の形式を確認してください"
+                )
             url = MATRIZ_REST_URL.format(page)
             body, headers = fetcher(url)
             payload = json.loads(body.decode(charset_from_headers(headers, "utf-8")))
             if not isinstance(payload, list):
                 raise SourceFormatError(f"MATRIZ REST page {page} is not a JSON list")
+            if not payload:
+                break  # 前のpageがちょうど満杯で、total pages headerがない場合。
+            if len(payload) > MATRIZ_PER_PAGE:
+                # readの検証はpageあたりMATRIZ_PER_PAGE件までを要求する。ここで止めないと、
+                # 取得は成功するのにreadが毎回失敗するcacheが残る。
+                raise SourceFormatError(
+                    f"MATRIZ REST page {page}の文書数が{len(payload)}件で、上限{MATRIZ_PER_PAGE}件を超えています"
+                )
+            for document in payload:
+                identifier = document.get("id") if isinstance(document, dict) else None
+                if isinstance(identifier, bool) or not isinstance(identifier, (int, str)) or identifier == "":
+                    raise SourceFormatError(
+                        f"MATRIZ REST page {page}にdocument IDのない要素があります: {str(document)[:200]}"
+                    )
             raw_path = f"raw/matriz-docs-{page}.json"
             write_bytes(cache / raw_path, body)
             remote_documents.extend(payload)
+            page_count = page
+            total_pages = headers.get("x-wp-totalpages")
             manifest["sources"].append({
                 "id": f"matriz-docs-{page}", "url": url, "fetched_at": fetched_at,
                 "raw_path": raw_path, "sha256": sha256(body), "document_count": len(payload),
-                "total_pages_header": headers.get("x-wp-totalpages"),
+                "total_pages_header": total_pages,
             })
+            # WordPressはtotal pagesをheaderで返す。headerがなければ満杯でないpageを最後とみなす。
+            if total_pages is not None and total_pages.strip().isdigit():
+                if page >= int(total_pages):
+                    break
+            elif len(payload) < MATRIZ_PER_PAGE:
+                break
 
-        expected_ids = {str(document["id"]) for document in source_index["documents"]}
+        # 前回より公開wikiのpageが減った場合、古いpageのrawを残すとfile集合が一致しない。
+        for stale in (cache / "raw").glob("matriz-docs-*.json"):
+            suffix = stale.stem.removeprefix("matriz-docs-")
+            if suffix.isdigit() and int(suffix) > page_count:
+                stale.unlink()
+
+        indexed_ids = indexed_document_ids(source_index)
         remote_ids = [str(document.get("id")) for document in remote_documents]
-        if len(remote_documents) != 103 or len(set(remote_ids)) != 103 or set(remote_ids) != expected_ids:
-            raise SourceFormatError("MATRIZ REST結果が103文書source indexと一致しません")
+        duplicated = sorted({identifier for identifier in remote_ids if remote_ids.count(identifier) > 1})
+        if duplicated:
+            raise SourceFormatError(f"MATRIZ REST結果にdocument IDの重複があります: {duplicated}")
+        missing_ids = sorted(set(indexed_ids) - set(remote_ids), key=document_id_order)
+        if missing_ids:
+            # 索引の文書が欠けたcacheは不完全なので、完了扱いにしない。
+            raise SourceFormatError(
+                f"MATRIZ RESTに索引の文書がありません({len(missing_ids)}件): {missing_ids}。"
+                f"読んだpage数={page_count}, x-wp-totalpages={total_pages!r}"
+            )
+        extra_ids = sorted(set(remote_ids) - set(indexed_ids), key=document_id_order)
+        if extra_ids:
+            # 公開wikiに文書が増えただけでは取得を止めない。索引の文書だけを保存し、差を記録する。
+            print(
+                f"警告: MATRIZ RESTに索引にない文書が{len(extra_ids)}件あります。"
+                f"保存せずmanifestに記録します: {extra_ids}",
+                file=sys.stderr,
+            )
 
-        records = {str(document["id"]): document_record(document, fetched_at) for document in remote_documents}
+        indexed = set(indexed_ids)
+        records = {
+            str(document["id"]): document_record(document, fetched_at)
+            for document in remote_documents if str(document["id"]) in indexed
+        }
         for identifier, record in records.items():
             write_json(cache_path(cache, "documents", identifier), record)
 
-        principle_sections = extract_sections(records["6023"]["content"], PRINCIPLE_HEADING)
-        standard_sections = extract_sections(records["8094"]["content"], STANDARD_HEADING)
+        principles_source = SECTION_SOURCE_DOCUMENTS["principles"]
+        standards_source = SECTION_SOURCE_DOCUMENTS["standards"]
+        principle_sections = extract_sections(records[principles_source]["content"], PRINCIPLE_HEADING)
+        standard_sections = extract_sections(records[standards_source]["content"], STANDARD_HEADING)
         assert_catalog_sections(catalog, principle_sections, "principles")
         assert_catalog_sections(catalog, standard_sections, "standards")
         for group, sections, source_id in (
-            ("principles", principle_sections, "6023"),
-            ("standards", standard_sections, "8094"),
+            ("principles", principle_sections, principles_source),
+            ("standards", standard_sections, standards_source),
         ):
             for identifier, section in sections.items():
                 write_json(cache_path(cache, group, identifier), {
@@ -515,17 +657,22 @@ def fetch_cache(cache: Path, refresh: bool, fetcher: FetchFunction = http_get) -
             })
 
         manifest["artifact_sha256"] = artifact_hashes(
-            cache, expected_artifact_paths(catalog, source_index)
+            cache, expected_artifact_paths(catalog, source_index, page_count)
         )
         manifest.update({
             "complete": True,
             "completed_at": utc_now(),
             "document_count": len(records),
+            "extra_document_ids": extra_ids,
+            "extra_document_count": len(extra_ids),
             "principle_count": len(principle_sections),
             "standard_count": len(standard_sections),
             "ariz_part_count": len(catalog["ariz"]),
             "missing": [],
         })
+        # readと同じ検証を、書いたcacheに通す。規則が二重にならず、
+        # 通らなければcompleteのmanifestを書かない。
+        verify_complete_cache(cache, json.loads(json.dumps(manifest)), catalog, source_index)
         write_json(manifest_path, manifest)
         return manifest
     except Exception as error:

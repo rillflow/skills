@@ -6,8 +6,29 @@ import unittest
 from pathlib import Path
 
 
-REFERENCES = Path(__file__).resolve().parents[1] / "skills" / "ideation" / "references"
+SKILL_ROOT = Path(__file__).resolve().parents[1] / "skills" / "ideation"
+REFERENCES = SKILL_ROOT / "references"
 TABLE_ROW = re.compile(r"^\|\s*([^|]+?)\s*\|")
+MARKDOWN_LINK = re.compile(r"\]\(([^)\s]+)\)")
+HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+
+
+def heading_anchor(title: str) -> str:
+    """GitHubの見出しanchorと同じ規則で、記号を除き空白をハイフンにする。"""
+    return re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", title.strip().lower()))
+
+
+def anchors(path: Path) -> set[str]:
+    in_code = False
+    result: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+            continue
+        matched = None if in_code else HEADING.match(line)
+        if matched:
+            result.add(heading_anchor(matched.group(1)))
+    return result
 
 
 def id_table_rows(path: Path) -> list[str]:
@@ -56,6 +77,22 @@ class IdeationToolIdTest(unittest.TestCase):
 
     def test_analysis_uses_the_eleven_tools_it_declares(self):
         self.assertEqual(11, len(self.analysis_tools))
+
+
+class IdeationLinkTest(unittest.TestCase):
+    def test_relative_markdown_links_resolve_to_files_and_headings(self):
+        broken = []
+        for document in sorted(SKILL_ROOT.rglob("*.md")):
+            for target in MARKDOWN_LINK.findall(document.read_text(encoding="utf-8")):
+                if re.match(r"^[a-z]+:", target):
+                    continue
+                path_part, _, anchor = target.partition("#")
+                resolved = (document.parent / path_part).resolve() if path_part else document
+                if not resolved.exists():
+                    broken.append(f"{document.relative_to(SKILL_ROOT)}: {target}")
+                elif anchor and resolved.suffix == ".md" and anchor not in anchors(resolved):
+                    broken.append(f"{document.relative_to(SKILL_ROOT)}: {target} (anchor)")
+        self.assertEqual([], broken)
 
 
 if __name__ == "__main__":
