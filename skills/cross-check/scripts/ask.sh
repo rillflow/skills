@@ -55,10 +55,10 @@ if [ "$SIDE" = codex ]; then
       -c "model_reasoning_effort=\"$EFFORT\"" -C "$CWD" -)
   CLI_OUT="$OUT"
 else
-  [ -n "$MODEL" ] || MODEL="claude-fable-5-1"
+  [ -n "$MODEL" ] || MODEL="claude-fable-5-2"
   MODEL_ARGS=(--model "$MODEL")
   case "$MODEL" in
-    claude-fable-5|claude-fable-5-1) POLICY_ARGS=(--primary-model "$MODEL" --fallback-model claude-opus-5-5) ;;
+    claude-fable-5|claude-fable-5-1|claude-fable-5-2) POLICY_ARGS=(--primary-model "$MODEL" --fallback-model claude-opus-5-5) ;;
   esac
   # 書き込み系ツールを止め、権限モードをdefaultに固定する(-pでは承認要求が拒否される)。
   CLI=(claude -p ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} --effort "$EFFORT" --output-format stream-json --verbose \

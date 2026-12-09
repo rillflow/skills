@@ -334,7 +334,7 @@ print(json.dumps({'type':'result','is_error':False,'result':question,'modelUsage
             self.assertEqual(asked.returncode,0,asked.stderr)
             meta=json.loads(Path(asked.stdout.strip()).read_text())
             self.assertIsNone(meta['model_requested'])
-            self.assertEqual(meta['model_primary'],'claude-fable-5-1')
+            self.assertEqual(meta['model_primary'],'claude-fable-5-2')
             self.assertEqual(meta['model_attempted'],'claude-opus-5-5')
             self.assertTrue(meta['approved_fallback'])
             self.assertFalse(meta['model_mismatch'])

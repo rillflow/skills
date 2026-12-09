@@ -125,8 +125,8 @@ scripts/ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--t
   | `.meta.json` | 依頼したモデル、実行ログで確認したモデルとその出典、effort、終了コード、開始・終了時刻、所要秒、時間切れの有無、状態 |
   | `.raw.json` | Claude側のCLIが出したJSONの原本 |
 
-- `--model`を省いたClaude側は`claude-fable-5-1`を要求する。Codex側はCLIの既定モデルを使う。この選択はhelper内だけに適用し、利用者の設定は変更しない。明示したモデルはそのまま要求する。
-- Claude側の初回要求が`claude-fable-5-1`または`claude-fable-5`で、公開イベントが次の条件を全て満たす場合だけ、`claude-opus-5-5`を一度要求する。`api_error=usage_limit_reached`、`is_api_error_message=true`、`api_error_status=429`、`api_error_origin=first_party`で、`rate_limit_info.status=rejected`、`isUsingOverage=false`、`rateLimitType`が`five_hour`または`seven_day`であることを確認する。
+- `--model`を省いたClaude側は`claude-fable-5-2`を要求する。Codex側はCLIの既定モデルを使う。この選択はhelper内だけに適用し、利用者の設定は変更しない。明示したモデルはそのまま要求する。
+- Claude側の初回要求が`claude-fable-5-2`・`claude-fable-5-1`・`claude-fable-5`のいずれかで、公開イベントが次の条件を全て満たす場合だけ、`claude-opus-5-5`を一度要求する。`api_error=usage_limit_reached`、`is_api_error_message=true`、`api_error_status=429`、`api_error_origin=first_party`で、`rate_limit_info.status=rejected`、`isUsingOverage=false`、`rateLimitType`が`five_hour`または`seven_day`であることを確認する。
 - `overageStatus`・`overageDisabledReason`・`limitScope`は全てnullまたは未指定とする。例外として、追加課金が無効な`overageStatus=rejected`と`overageDisabledReason=org_level_disabled`の組合せは、`limitScope`がnullまたは未指定なら受け付ける。`org_level_disabled_until`などの支出上限、追加課金中、課金への同意が必要な状態、起動・認証・権限・通信・時間切れ・不明な429では切り替えない。
 - 別の対象として、同じFable要求で`api_error=model_requires_usage_credits`、`is_api_error_message=true`、`api_error_status=429`、`api_error_origin=first_party`を確認できた場合も、Opusを一度要求する。これは使用上限とは区別する。最終resultのsession_idが空でなく、同一セッションの記録に限る。構造化された追加パラメーターがなく、観測モデルIDが未取得または要求IDだけの場合に限る。他のエラー分類、支出上限・残高・組織方針・同意を示すパラメーターがある場合は対象にしない。
 - どちらの切り替えでも、購入・追加課金への同意・設定変更は行わない。既存の権限でOpusを試し、Opusも利用できなければ終了する。

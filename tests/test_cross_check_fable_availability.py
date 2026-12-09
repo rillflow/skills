@@ -31,7 +31,7 @@ class FableAvailabilityTest(unittest.TestCase):
         return read_claude(str(raw))
 
     def test_observed_first_party_model_credits_has_distinct_reason(self):
-        for model in ('claude-fable-5-1', 'claude-fable-5'):
+        for model in ('claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5'):
             parsed = self.parse(self.events())
             self.assertEqual(quota_fallback_reason(parsed, model),
                              'fable_request_model_requires_usage_credits')
