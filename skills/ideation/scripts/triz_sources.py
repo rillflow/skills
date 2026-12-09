@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import socket
 import ssl
 import sys
@@ -20,7 +21,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable, Iterable
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
@@ -163,7 +164,7 @@ def http_get(url: str) -> tuple[bytes, dict[str, str]]:
         try:
             with urlopen(request, timeout=30) as response:
                 return response.read(), {name.lower(): value for name, value in response.headers.items()}
-        except (URLError, OSError, ssl.SSLError) as error:
+        except OSError as error:  # URLErrorとssl.SSLErrorもここで捕まる。
             last_error = classify_fetch_error(url, error)
             if last_error.category != "timeout" or attempt == 1:
                 raise last_error from error
@@ -556,7 +557,7 @@ def load_complete_manifest(cache: Path) -> dict[str, Any]:
 
 
 def fetch_command_hint(cache: Path) -> str:
-    return f"python3 {Path(__file__).name} fetch --cache {cache}"
+    return f"python3 {shlex.quote(str(Path(__file__).resolve()))} fetch --cache {shlex.quote(str(cache))}"
 
 
 def add_cache_argument(subparser: argparse.ArgumentParser) -> None:
@@ -566,8 +567,19 @@ def add_cache_argument(subparser: argparse.ArgumentParser) -> None:
     )
 
 
+EXIT_USAGE = 64  # 引数の誤り。2(cache・形式エラー)と区別する。
+
+
+class UsageArgumentParser(argparse.ArgumentParser):
+    """引数の誤りを終了コード64で返す。--helpは従来どおり0で終了する。"""
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_USAGE, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = UsageArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     fetch_parser = commands.add_parser("fetch", help="指定したcacheにsourceを取得する")
     add_cache_argument(fetch_parser)
@@ -643,7 +655,7 @@ def main(argv: list[str] | None = None) -> int:
     except SourceFetchError as error:  # 取得失敗はincomplete manifestを残した上で分類を表示する。
         print(f"取得エラー {error}", file=sys.stderr)
         return 3
-    except (CacheStateError, SourceFormatError, OSError, ValueError, json.JSONDecodeError) as error:
+    except (CacheStateError, SourceFormatError, OSError, ValueError) as error:  # JSONDecodeErrorを含む。
         print(f"エラー: {error}", file=sys.stderr)
         return 2
     except Exception as error:  # network失敗でもincomplete manifestを残す。

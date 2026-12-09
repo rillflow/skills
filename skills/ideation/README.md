@@ -38,7 +38,11 @@ npx skills add rillflow/skills --skill ideation
 - [SKILL.md](SKILL.md): 適用場面、迅速・分析・深考、返す内容
 - [references/analysis.md](references/analysis.md): 分析の実行手順と記録の形式
 - [references/deep.md](references/deep.md): 深考の実行手順
+- [references/triz.md](references/triz.md): TRIZから取り入れた思考道具の利用指針
+- [references/triz-classical.md](references/triz-classical.md): 工学問題での矛盾モデルの検証、40原理と矛盾行列、76標準、小人モデルと科学効果、ARIZの深掘り
 - [references/triz-map.md](references/triz-map.md): 道具と原典の対応
+- [references/triz-catalog.json](references/triz-catalog.json): 40原理・76標準・ARIZの9部・道具のID一覧。作業記録の検査に使う
+- [references/source-index.json](references/source-index.json): MATRIZ公開文書103件のID、題名、URL、親子関係、更新時刻の索引
 - [references/sources.md](references/sources.md): 原典の取得・閲覧と科学効果の検索
 - [references/review-record.md](references/review-record.md): 作業記録と欠落検査
 - [references/evidence.md](references/evidence.md): 研究上の根拠と効果の限界

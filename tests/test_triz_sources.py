@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import socket
 import ssl
@@ -326,6 +328,24 @@ class DefaultCacheTest(unittest.TestCase):
             parser.parse_args(["read", "--group", "principles", "--cache", "/var/tmp/explicit"]).cache,
         )
 
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_usage_errors_exit_64_and_help_exits_zero(self):
+        for arguments, expected in (([], 64), (["read"], 64), (["read", "--group", "bad"], 64), (["--help"], 0), (["read", "--help"], 0)):
+            with self.subTest(arguments=arguments):
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as raised:
+                        triz_sources.main(arguments)
+                self.assertEqual(expected, raised.exception.code)
+
+    def test_missing_cache_exits_2_and_hint_uses_the_resolved_script_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                code = triz_sources.main(["read", "--group", "principles", "--cache", str(Path(directory) / "missing")])
+        self.assertEqual(2, code)
+        self.assertIn(str(SCRIPT.resolve()), stderr.getvalue())
 
 if __name__ == "__main__":
     unittest.main()

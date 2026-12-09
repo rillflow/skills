@@ -8,6 +8,8 @@
 
 Python 3.10以降とネットワークを使える場合は、[triz_sources.py](../scripts/triz_sources.py)でMATRIZの文書とARIZ-85V第1〜9部を取得できます。依存ライブラリは不要です。保存先の既定は`~/.cache/ideation/triz-sources`で、環境変数`IDEATION_TRIZ_CACHE`または`--cache`で変えられます。`/tmp`のような再起動で消える場所は使いません。完全なキャッシュが残っていれば`fetch`はネットワークを使わずに再利用するため、原典の再取得が失敗しても前回のキャッシュで検討を続けられます。
 
+以下のコマンドのパスは、このスキルのフォルダ(`SKILL.md`がある場所)を起点にした相対パスです。別の場所から実行するときは、スキルのフォルダへ移動するか、スクリプトを絶対パスで指定します。
+
 ```bash
 python3 scripts/triz_sources.py fetch
 python3 scripts/triz_sources.py read --group principles
@@ -26,6 +28,14 @@ python3 scripts/triz_sources.py search 'function'
 ```
 
 `manifest.json`には出典、取得時刻、ハッシュ、取得結果を記録します。`fetch`は完全な既存キャッシュを再利用し、`--refresh`で再取得します。取得・分割に失敗したキャッシュは未完了とし、読めたふりをしません。取得失敗時は終了コード3で、エラーを`timeout`、`tls-certificate`、`tls-handshake`、`http`、`network`、`unknown`に分類し、次の手を`manifest.json`の`error_hint`と標準エラー出力に残します。`timeout`は一時的なことが多く、同じコマンドの再実行で直ります (altshuller.ruのTLS handshakeで実測。ツール内でも1回だけ再試行します)。`tls-certificate`はPythonの証明書storeが無いことがほとんどで、`SSL_CERT_FILE`の指定かOSの証明書を使うpython3への切替で直ります。直せない場合は、同じURLをcurlやウェブ閲覧で直接読み、読めた範囲と読めなかった範囲を記録します。
+
+| 終了コード | 意味 |
+|---|---|
+| 0 | 成功。結果をJSONで標準出力に返す |
+| 1 | 想定外のエラー |
+| 2 | キャッシュが無い・未完了・改変されている、または資料の形式・読み込みのエラー |
+| 3 | 原典の取得失敗。分類は`manifest.json`の`error_hint`と標準エラー出力に残す |
+| 64 | 引数の誤り。`--help`は0で終了する |
 
 これは公開資料を読む補助ツールです。キャッシュが完全でも、各手法の適用検討や科学効果の検索が終わったことにはなりません。追加10原理、原理・反原理、矛盾行列、ARIZの表・画像、想像力・OTSMなどは[道具の全体像](triz-map.md)のリンクから別に確認します。
 
