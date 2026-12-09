@@ -13,7 +13,7 @@
 | ID | 確認する方法と得るもの | 原典への入口 |
 |---|---|---|
 | problem-definition | 発明状況と解く問題、要求と手段、発明水準の区別。必要な結果と観測事実から評価条件を決める | [主要問題](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/key-problem-7057/)、Body of Knowledge第1・7領域 |
-| function-analysis | 構成要素、相互作用、機能と担い手、有益・有害・不足・過剰な作用を整理し、変えるべき機能を選ぶ。現在の構成の名前をいったん外して作用を書き、事実が足りなければ必要な観測を決める | [機能分析](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/function-cost-analysis-7189/function-analysis-5611/)と下位文書、[機能](https://wiki.matriz.org/knowledge-base/triz/problem-solving-tools-5807/function-cost-analysis-7189/function-analysis-5611/function-modeling-5810/function-5674/) |
+| function-analysis | 構成要素、相互作用、機能と担い手、有益・有害・不足・過剰な作用を整理し、変えるべき機能を選ぶ。現在の構成の名前をいったん外して作用を書き、事実が足りなければ必要な観測を決める | [機能分析](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/function-cost-analysis-7189/function-analysis-5611/)と下位文書、[機能](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/function-cost-analysis-7189/function-analysis-5611/function-modeling-5810/function-5674/) |
 | cost-analysis | 機能を果たす各要素の費用と改善余地を調べ、どの要素を改善するか比べる。金額や工数が不明なら定量評価は未確認とし、推測の数値を作らない | [費用分析](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/function-cost-analysis-7189/cost-analysis-7099/)、[機能・費用の比較](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/function-cost-analysis-7189/function-cost-analysis-6247/) |
 | flow-analysis | 物質・エネルギー・情報の流れ、滞留・損失・迂回。流れを変えると消える問題を探す | [流れの分析](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/flow-analysis-5839/) |
 | cause-effect-analysis | 診断、原因と結果の連鎖、必要・十分条件、制御できる原因。観測で区別できる原因仮説と解く位置を得る。根拠のない「なぜ」を重ねて原因を作らず、自然法則や制御できない要因に行き着いたらその境界を記す | [原因結果連鎖分析](https://wiki.matriz.org/docs/triz/problem-solving-tools-5807/cause-effect-chain-analysis-5817/)、Body of Knowledge第7領域 |

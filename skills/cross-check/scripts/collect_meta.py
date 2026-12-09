@@ -11,6 +11,7 @@ import glob
 import json
 import os
 import re
+import warnings
 import sys
 
 from claude_events import read_claude, DEFAULT_OPUS, FABLE_MODELS
@@ -106,17 +107,26 @@ def hook_reply_error(hook_reply: str) -> str | None:
         return None
     try:
         pattern = re.compile(hook_reply)
-    except re.error as ex:
+        # 判定は値を包んだ式で行う。先頭のインラインフラグなど、包むと不正になる値もここで止める。
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            re.compile(hook_reply_regex(hook_reply))
+    except (re.error, Warning) as ex:
         return f"CROSS_CHECK_HOOK_REPLY is not a valid regular expression: {ex}"
     if pattern.fullmatch(""):
         return "CROSS_CHECK_HOOK_REPLY matches the empty string"
     return None
 
 
+def hook_reply_regex(hook_reply: str) -> str:
+    """定型句と句読点の繰り返しに一致する式。検証と判定で同じ式を使う。"""
+    return rf"(?:(?:{hook_reply})[\s。.!！?？]*)+"
+
+
 def is_hook_reply(text: str, hook_reply: str) -> bool:
     """点検の定型句と句読点だけで構成された短い応答を判定する。定型句が空なら常にFalse。"""
     return bool(hook_reply and text and len(text) < MAX_HOOK_REPLY_CHARS
-                and re.fullmatch(rf"(?:(?:{hook_reply})[\s。.!！?？]*)+", text))
+                and re.fullmatch(hook_reply_regex(hook_reply), text))
 
 
 def replace_hook_reply(meta: dict, out: str, messages: list[str], hook_reply: str) -> None:

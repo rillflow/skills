@@ -153,7 +153,7 @@ class CollectMetaTest(unittest.TestCase):
         self.assertEqual((code, meta["status"]), (6, "output_unverified"))
 
     def test_invalid_hook_reply_pattern_is_a_usage_error_with_meta(self):
-        for pattern in ("(", "a|"):
+        for pattern in ("(", "a|", "(?i)ok"):
             with self.subTest(pattern=pattern):
                 args = self.args("codex", model="gpt-test", out_text="。", err_text="model: gpt-test\n",
                                  hook_reply=pattern)
@@ -165,7 +165,7 @@ class CollectMetaTest(unittest.TestCase):
                 self.assertEqual(Path(args.out).read_text(encoding="utf-8"), "。")
 
     def test_check_hook_reply_mode_reports_usage_error(self):
-        for pattern, expected in (("", 0), (HOOK, 0), ("(", 2), ("a|", 2)):
+        for pattern, expected in (("", 0), (HOOK, 0), ("(", 2), ("a|", 2), ("(?i)ok", 2)):
             with self.subTest(pattern=pattern), \
                     unittest.mock.patch.dict(os.environ, {"CROSS_CHECK_HOOK_REPLY": pattern}):
                 with contextlib.redirect_stderr(io.StringIO()) as err:
