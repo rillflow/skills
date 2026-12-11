@@ -35,6 +35,7 @@ npx skills add rillflow/skills --skill cross-check
 - [references/codex.md](references/codex.md): Codexから呼ぶときの役割
 - [references/ledger-template.md](references/ledger-template.md): 主張台帳の形式
 - [references/scripts.md](references/scripts.md): `scripts/`の各ファイルの役割、モデルの選択、終了処理、metaのフィールド、終了コード
+- [references/usage-log.md](references/usage-log.md): 任意の利用記録。既定では無効で、会話の内容を含まない項目だけを端末に保存します
 - [検証ガイド](../../docs/qa/cross-check.md): 合成回帰試験、CLIの実行結果、未検証の範囲
 - `scripts/`: 相手のCLIを呼び、応答とmetaを残す補助スクリプト。各ファイルの役割は[references/scripts.md](references/scripts.md)にあります。
 

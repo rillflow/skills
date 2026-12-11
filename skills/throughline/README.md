@@ -71,6 +71,8 @@ npx skills add rillflow/skills --skill throughline
 - `references/ledger.md`: 案件台帳の形
 - `references/output.md`: モードごとの出力形式
 - `references/policy.md`: 利用者の設定の雛形
+- `references/usage-log.md`: 任意の利用記録。既定では無効で、案件や会話の内容を含まない項目だけを端末に保存します
+- `scripts/usage_log.py`: 利用記録のスクリプト
 
 ## ゲートの動作検証
 

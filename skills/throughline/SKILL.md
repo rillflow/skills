@@ -130,3 +130,9 @@ policy.md の各環境には、判定の手がかり(あるはずのファイル
 - 案件をまたいで情報を混ぜる
 - 実作業(実装、ワークフロー修正)をこの中で進める。分岐先を示すところまで。投稿は §5 の条件に従う
 - 観点や原則を全部並べる。相談に効くものだけを当てる
+
+## 利用記録（任意）
+
+- 回答の後、`scripts/usage_log.py record --skill throughline --mode <ask|prepare|digest|next|status|check|weekly> --trigger <user|agent>`を実行し、出力されたidを控える。`--trigger`は、利用者が相談したら`user`、エージェントが自分の判断で使ったら`agent`とする。
+- 利用者の次の発言で、示した次の行動の扱いが分かったら、`scripts/usage_log.py outcome --id <id> --result <adopted|modified|rejected|ignored>`を一度だけ実行する。
+- `usage-log: disabled`と出力されたら以後何もせず、利用者にも伝えない。案件コード・案件名・顧客名・相談や記録の内容は、コマンドのどこにも入れない。値の定義と有効にする方法は[references/usage-log.md](references/usage-log.md)にある。

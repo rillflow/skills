@@ -8,6 +8,7 @@
 | `scripts/run_cli.py` | CLIを専用プロセスグループで実行し、終了コード・時間切れ・起動エラーなどの状態JSONを`ask.sh`へ返す。Fableを明示した場合の二度目の試行もここで行う |
 | `scripts/claude_events.py` | Claudeの公開イベントを型検証し、回答と構造化された失敗理由を取り出す。切り替えの条件を判定する |
 | `scripts/collect_meta.py` | 実行ログからモデルとeffortを確認し、応答本文とmetaと終了コードを確定する |
+| `scripts/usage_log.py` | 任意の利用記録を追記・集計する。項目と有効にする方法は[usage-log.md](usage-log.md)にある |
 
 ## 入力と作業フォルダ
 
