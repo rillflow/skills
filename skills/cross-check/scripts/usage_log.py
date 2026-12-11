@@ -178,7 +178,7 @@ def summary(path: Path) -> None:
                     continue
                 event = entry.get("event")
                 identifier = entry.get("id")
-                if not isinstance(identifier, str):
+                if not isinstance(identifier, str) or not RECORD_ID.fullmatch(identifier):
                     malformed += 1
                 elif (
                     event == "call"

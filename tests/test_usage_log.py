@@ -227,6 +227,27 @@ class UsageLogTest(unittest.TestCase):
         self.assertEqual("malformed lines: 5", lines[3])
         self.assertEqual(4, len(lines))
 
+    def test_summary_rejects_malformed_ids_for_calls_and_outcomes(self):
+        self.enable()
+        self.record()
+        valid = self.lines()[0]
+        invalid_ids = ("not-an-id", "", "0123456789AB", "0123456789abc", 123, None)
+        with self.default_log.open("a") as log:
+            for identifier in invalid_ids:
+                log.write(json.dumps(dict(valid, id=identifier)) + "\n")
+                log.write(json.dumps({"event": "outcome", "id": identifier,
+                                      "result": "adopted"}) + "\n")
+        for script in (SCRIPT, *COPIES):
+            with self.subTest(script=script.parent.parent.name):
+                result = self.run_script("summary", script=script)
+                self.assertEqual(0, result.returncode, result.stderr)
+                lines = result.stdout.splitlines()
+                self.assertEqual(["ideation", "quick", "1", "1", "0", "0", "0", "0", "0", "1"],
+                                 lines[1].split())
+                self.assertEqual("outcomes without call: 0", lines[2])
+                self.assertEqual("malformed lines: 12", lines[3])
+                self.assertEqual(4, len(lines))
+
     def test_write_failure_exits_zero_with_note(self):
         target = self.root / "missing-dir" / "calls.jsonl"
         result = self.record(SKILL_USAGE_LOG=str(target))
