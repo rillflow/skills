@@ -327,16 +327,14 @@ print(json.dumps({'type':'result','is_error':False,'result':question,'modelUsage
             self.assertIn('original quota failure',Path(first['stdout']).read_text())
             self.assertEqual(Path(second['out']).read_text(),'same synthetic question')
             import os
-            env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],HOME=str(root))
-            env.pop('CROSS_CHECK_HOOK_REPLY',None)
+            env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'])
             asked=subprocess.run(['bash',str(SCRIPTS/'ask.sh'),'claude','--prompt-file',str(root/'prompt'),
-                                  '--out-dir',str(root/'asked'),'--cwd',str(root),'--timeout','5',
-                                  '--model','claude-fable-5-2'],
+                                  '--out-dir',str(root/'asked'),'--cwd',str(root),'--timeout','5'],
                                  capture_output=True,text=True,env=env,timeout=12)
             self.assertEqual(asked.returncode,0,asked.stderr)
             meta=json.loads(Path(asked.stdout.strip()).read_text())
-            self.assertEqual(meta['model_requested'],'claude-fable-5-2')
-            self.assertEqual(meta['model_primary'],'claude-fable-5-2')
+            self.assertIsNone(meta['model_requested'])
+            self.assertEqual(meta['model_primary'],'claude-fable-5-1')
             self.assertEqual(meta['model_attempted'],'claude-opus-5-5')
             self.assertTrue(meta['approved_fallback'])
             self.assertFalse(meta['model_mismatch'])

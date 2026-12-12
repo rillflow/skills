@@ -240,35 +240,5 @@ class CheckTrizReviewTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
 
 
-    def test_default_catalog_is_the_bundled_catalog(self) -> None:
-        bundled = json.loads((ROOT / "references" / "triz-catalog.json").read_text(encoding="utf-8"))
-        review = complete_review()
-        review["tools"] = [tool_row(identifier, "used") for identifier in bundled["tools"]]
-        for section in ("principles", "standards"):
-            review[section] = [row(identifier, "not_applicable") for identifier in bundled[section]]
-        review["ariz"] = [row(identifier, "performed") for identifier in bundled["ariz"]]
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            review_path = Path(temporary_directory) / "review.json"
-            review_path.write_text(json.dumps(review), encoding="utf-8")
-            result = subprocess.run(
-                [sys.executable, str(CHECKER), str(review_path)],
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("完了", result.stdout)
-
-    def test_usage_error_exits_64_and_help_exits_zero(self) -> None:
-        for arguments, expected in (([], 64), (["--unknown"], 64), (["--help"], 0)):
-            with self.subTest(arguments=arguments):
-                result = subprocess.run(
-                    [sys.executable, str(CHECKER), *arguments],
-                    text=True,
-                    capture_output=True,
-                    check=False,
-                )
-                self.assertEqual(result.returncode, expected, result.stderr)
-
 if __name__ == "__main__":
     unittest.main()

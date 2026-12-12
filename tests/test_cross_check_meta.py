@@ -1,6 +1,4 @@
-import contextlib
 import importlib.util
-import io
 import json
 import sys
 import os
@@ -16,8 +14,6 @@ collect_meta = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
 SPEC.loader.exec_module(collect_meta)
 
-# 以前の既定値。点検の返答の復元を試す試験では、この定型句を明示して渡す。
-HOOK = r"点検しました|修正が必要な箇所はありません|점검했습니다|고칠 것이 없습니다"
 SESSION = "0190aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
 BODY = "結論です。" + "根拠を示します。" * 80
 
@@ -57,7 +53,6 @@ class CollectMetaTest(unittest.TestCase):
         self.home.mkdir()
         self.env = unittest.mock.patch.dict(os.environ, {"HOME": str(self.home)})
         self.env.start()
-        os.environ.pop("CROSS_CHECK_HOOK_REPLY", None)
         self.prompt = self.root / "q.md"
         self.prompt.write_text("質問", encoding="utf-8")
 
@@ -65,8 +60,7 @@ class CollectMetaTest(unittest.TestCase):
         self.env.stop()
         self.tmp.cleanup()
 
-    def args(self, side, *, model="", exit_code=0, timed_out=False, out_text="", err_text="", raw=None,
-             hook_reply=HOOK):
+    def args(self, side, *, model="", exit_code=0, timed_out=False, out_text="", err_text="", raw=None):
         base = self.root / side
         (base.parent).mkdir(exist_ok=True)
         out, err, rawp, meta = (str(base) + s for s in (".out", ".err", ".raw.json", ".meta.json"))
@@ -82,17 +76,7 @@ class CollectMetaTest(unittest.TestCase):
         ]
         if timed_out:
             argv.append("--timed-out")
-        if hook_reply is not None:
-            argv += ["--hook-reply", hook_reply]
         return collect_meta.parse(argv)
-
-    @staticmethod
-    def argv_of(args):
-        argv = []
-        for key in ("side", "model", "effort", "exit_code", "timeout", "started_at", "ended_at", "elapsed",
-                    "prompt_file", "cwd", "out", "err", "raw", "meta", "hook_reply"):
-            argv += ["--" + key.replace("_", "-"), str(getattr(args, key))]
-        return argv + (["--timed-out"] if args.timed_out else [])
 
     def write_rollout(self, messages, model="gpt-test", effort="high", *, phase_schema=False):
         day = self.home / ".codex" / "sessions" / "2026" / "10" / "26"
@@ -128,58 +112,6 @@ class CollectMetaTest(unittest.TestCase):
         self.assertEqual(Path(args.out).read_text(encoding="utf-8").strip(), BODY)
         self.assertEqual(Path(args.out + ".hook").read_text(encoding="utf-8"), reply)
         self.assertIn("hook check reply", meta["note"])
-
-    def test_hook_reply_detection_is_off_by_default(self):
-        reply = "点検しました。"
-        self.write_rollout([BODY, reply])
-        args = self.args("codex", out_text=reply, err_text=f"session id: {SESSION}\n", hook_reply=None)
-        self.assertEqual(args.hook_reply, "")
-        meta, code = collect_meta.collect(args)
-        self.assertEqual((code, meta["status"]), (0, "ok"))
-        self.assertEqual(Path(args.out).read_text(encoding="utf-8"), reply)
-        self.assertFalse(Path(args.out + ".hook").exists())
-        actual = {"type": "result", "session_id": "s1", "result": BODY, "modelUsage": {"claude-test": {}}}
-        args = self.args("claude", model="claude-test", raw=dict(actual, result=reply),
-                         err_text=json.dumps(actual), hook_reply=None)
-        meta, code = collect_meta.collect(args)
-        self.assertEqual((code, meta["status"]), (0, "ok"))
-        self.assertEqual(Path(args.out).read_text(encoding="utf-8"), reply)
-
-    def test_hook_reply_pattern_is_read_from_environment(self):
-        with unittest.mock.patch.dict(os.environ, {"CROSS_CHECK_HOOK_REPLY": HOOK}):
-            args = self.args("codex", out_text="点検しました。", err_text="model: gpt-test\n", hook_reply=None)
-        self.assertEqual(args.hook_reply, HOOK)
-        meta, code = collect_meta.collect(args)
-        self.assertEqual((code, meta["status"]), (6, "output_unverified"))
-
-    def test_invalid_hook_reply_pattern_is_a_usage_error_with_meta(self):
-        for pattern in ("(", "a|", "(?i)ok"):
-            with self.subTest(pattern=pattern):
-                args = self.args("codex", model="gpt-test", out_text="。", err_text="model: gpt-test\n",
-                                 hook_reply=pattern)
-                with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(collect_meta.main(self.argv_of(args)), 2)
-                meta = json.loads(Path(args.meta).read_text(encoding="utf-8"))
-                self.assertEqual((meta["exit_code"], meta["status"]), (2, "usage_error"))
-                self.assertIn("CROSS_CHECK_HOOK_REPLY", meta["note"])
-                self.assertEqual(Path(args.out).read_text(encoding="utf-8"), "。")
-
-    def test_check_hook_reply_mode_reports_usage_error(self):
-        for pattern, expected in (("", 0), (HOOK, 0), ("(", 2), ("a|", 2), ("(?i)ok", 2)):
-            with self.subTest(pattern=pattern), \
-                    unittest.mock.patch.dict(os.environ, {"CROSS_CHECK_HOOK_REPLY": pattern}):
-                with contextlib.redirect_stderr(io.StringIO()) as err:
-                    self.assertEqual(collect_meta.main(["--check-hook-reply"]), expected)
-                self.assertEqual(bool(err.getvalue()), bool(expected))
-
-    def test_model_rejection_without_requested_model_is_mismatch(self):
-        args = self.args("codex", model="", exit_code=1,
-                         err_text="model: gpt-test\nerror: unrecognized_model\n")
-        meta, code = collect_meta.collect(args)
-        self.assertEqual((code, meta["status"]), (5, "model_mismatch"))
-        self.assertIsNone(meta["model_requested"])
-        self.assertTrue(meta["model_mismatch"])
-        self.assertIn("model rejected", meta["note"])
 
     def test_codex_short_answer_without_hook_pattern_is_kept(self):
         self.write_rollout([BODY, "短い答えです。"])
@@ -352,18 +284,6 @@ class CollectMetaTest(unittest.TestCase):
                 self.assertEqual(Path(args.out).read_text(), expected)
                 self.assertEqual(code, 0 if expected == BODY else 6)
                 self.assertEqual(json.loads(Path(args.raw).read_text()), raw)
-
-    def test_claude_hook_reply_honors_configured_pattern(self):
-        custom = "CHECKED-OK"
-        actual = {"type": "result", "session_id": "s1", "result": BODY, "modelUsage": {"claude-test": {}}}
-        for reply, expected, code in ((custom, BODY, 0), ("点検しました。", "点検しました。", 0)):
-            with self.subTest(reply=reply):
-                raw = dict(actual, result=reply)
-                args = self.args("claude", model="claude-test", raw=raw, err_text=json.dumps(actual),
-                                 hook_reply=custom)
-                meta, got = collect_meta.collect(args)
-                self.assertEqual(Path(args.out).read_text(), expected)
-                self.assertEqual((got, meta["status"]), (code, "ok"))
 
     def test_missing_terminal_result_never_promotes_progress_or_recovers_it(self):
         progress = {'type': 'assistant', 'session_id': 's1', 'message': {'content': [

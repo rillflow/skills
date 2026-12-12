@@ -285,19 +285,8 @@ def validate_review(value: Any, catalog: dict[str, list[str]]) -> str:
     return status
 
 
-EXIT_USAGE = 64  # 引数の誤り。2(未完了記録)と区別する。
-
-
-class UsageArgumentParser(argparse.ArgumentParser):
-    """引数の誤りを終了コード64で返す。--helpは従来どおり0で終了する。"""
-
-    def error(self, message: str) -> None:  # type: ignore[override]
-        self.print_usage(sys.stderr)
-        self.exit(EXIT_USAGE, f"{self.prog}: error: {message}\n")
-
-
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
-    parser = UsageArgumentParser(description="フルTRIZレビューJSONの構造を検証します。")
+    parser = argparse.ArgumentParser(description="フルTRIZレビューJSONの構造を検証します。")
     parser.add_argument("review", type=Path, help="検証するREVIEW.json")
     parser.add_argument(
         "--catalog",

@@ -1,6 +1,6 @@
 # cross-checkの検証
 
-更新日: 2026-12-09
+更新日: 2026-11-25
 
 応答の復元、CLIの終了処理、使用上限とFableのモデル別credits要求に応じたモデル選択を対象に、合成回帰試験とCLIの実行結果を記録します。モデルの判断品質や、不一致を交換する手順全体の検証は含みません。
 
@@ -113,22 +113,6 @@ Claude 2.1.311の同一実行文脈でversion・auth status・doctorを一度実
 使用上限のエラーについて、APIエラーのパラメーターと別の診断イベントも確認します。合成入力では、支出上限・残高不足・同意要求・未知の項目が含まれる場合に切り替えを停止することを確認しました。これらの項目が実際のSDKで出力されるとは判定していません。許可された使用上限とモデル別credits要求は引き続き切り替えます。
 
 終端イベントに`result`が無い場合、途中のassistantテキストを最終応答にしません。エラーの終端では、`result`が無くてもエラー情報と切り替え判定を保持します。stdoutの点検返答をstderrで復元するときも、終端の`result`が無ければ復元しません。
-
-## 既定モデルと点検の返答の復元の変更（2026-12-09）
-
-Claude側で`--model`を省いた場合は、Fableを要求せずCLIの既定モデルを使うように変更しました。点検の返答の検出と復元は、環境変数`CROSS_CHECK_HOOK_REPLY`を設定した場合だけ行います。仕様は[scripts.md](../../skills/cross-check/references/scripts.md)にあります。実際のモデルは呼び出さず、試験用CLIと合成入力で次を確認しました。
-
-| 対象 | 確認した動作 |
-|---|---|
-| Claude側のモデル省略 | CLIへ`--model`を渡さず、試行ファイルも作らない。`model_requested`・`model_primary`・`model_attempted`・`model_mismatch`はnullで、`modelUsage`のモデルを`model_observed`に記録する。`modelUsage`が空なら終了コード4になる |
-| Fableの明示 | `--model claude-fable-5-2`を明示した実行では、従来どおり使用上限でOpusへ一度切り替える |
-| 点検の返答（未設定） | `CROSS_CHECK_HOOK_REPLY`が未設定なら、Codex側・Claude側とも「点検しました。」だけの応答を通常の応答として採用し、終了コード0になる |
-| 点検の返答（設定あり） | 環境変数に定型句を設定すると、復元できない点検の返答は終了コード6になる。既存の復元試験は定型句を明示して実行する |
-| 点検の定型句の誤り | `CROSS_CHECK_HOOK_REPLY`に`(`または`a\|`を設定すると、`ask.sh`はCLIを起動せず終了コード2になり、metaの状態は`usage_error`になる |
-| モデル省略時の拒否 | `--model`を省いてCLIが失敗し、stderrに`unrecognized_model`がある場合は、`model_mismatch`がtrue、終了コードが5になる |
-| 試験の環境 | 開発者の`CROSS_CHECK_HOOK_REPLY`とホームのセッション記録に依存しない。`CROSS_CHECK_HOOK_REPLY='.*'`を設定した状態でも同じ件数が成功する |
-
-この版では、cross-checkの試験だけを対象とする`python3 -m unittest discover -s tests -p 'test_cross_check*.py'`の104件が成功しました。この件数は、環境の節に記録したリポジトリ全体の回帰の件数とは対象が異なります。この節以外の節は、変更前の版の記録です。
 
 ## 既定effortの実行確認（2026-11-25）
 

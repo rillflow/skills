@@ -8,7 +8,7 @@ TRIZを知っている必要はありません。普段の言葉で相談する�
 |---|---|
 | 短いアイデアの依頼 | 迅速モードで見方を変え、仕組みが異なる少数の方向を示します。 |
 | 制約がぶつかる、同じ対処を繰り返す、重要な案を比べる | 分析モードで問題の構造と矛盾を固定し、分離と役割の移転から候補を出して判別試験を付けます。 |
-| 深い検討やフルTRIZを指定する。または、分析が深考を勧め（候補が出ない、判別試験で候補が成立しない、物理的な対象と作用があり解法カタログが候補を生みうる、のいずれか）、続けると決める。または、変更が複数の構成要素・契約・デプロイの経路にまたがり、構造の選択が後の作業を左右するか戻しにくい（条件は[SKILL.md](SKILL.md)の「深さと使う場面」）。または、分析の回答の後に、もっと深く考えるよう求める | 深考モードで分析の記録を引き継ぎ、広い範囲から解法を探して制約と失敗条件を確認します。 |
+| 深い検討やフルTRIZを指定する。または、分析が深考を勧め（候補が出ない、利用者の判別試験で候補が成立しない、物理的な対象と作用があり解法カタログが候補を生みうる、のいずれか）、続けると決める | 深考モードで分析の記録を引き継ぎ、広い範囲から解法を探して制約と失敗条件を確認します。 |
 | 共有や返信 | 相手が判断・行動できる文面に組み直します。確認済みの答えに発想を無理に追加しません。 |
 
 ## インストールと使い方
@@ -38,14 +38,10 @@ npx skills add rillflow/skills --skill ideation
 - [SKILL.md](SKILL.md): 適用場面、迅速・分析・深考、返す内容
 - [references/analysis.md](references/analysis.md): 分析の実行手順と記録の形式
 - [references/deep.md](references/deep.md): 深考の実行手順
-- [references/triz-classical.md](references/triz-classical.md): 工学問題での矛盾モデルの検証、40原理と矛盾行列、76標準、小人モデルと科学効果、ARIZの深掘り
 - [references/triz-map.md](references/triz-map.md): 道具と原典の対応
-- [references/triz-catalog.json](references/triz-catalog.json): 40原理・76標準・ARIZの9部・道具のID一覧。作業記録の検査に使う
-- [references/source-index.json](references/source-index.json): MATRIZ公開文書103件のID、題名、URL、親子関係、更新時刻の索引
 - [references/sources.md](references/sources.md): 原典の取得・閲覧と科学効果の検索
 - [references/review-record.md](references/review-record.md): 作業記録と欠落検査
 - [references/evidence.md](references/evidence.md): 研究上の根拠と効果の限界
-- [references/usage-log.md](references/usage-log.md): 任意の利用記録。既定では無効で、会話の内容を含まない項目だけを端末に保存します
-- `scripts/`: 原典を読む補助、作業記録の構造検査、利用記録
+- `scripts/`: 原典を読む補助と、作業記録の構造検査
 
 公開するのは実行指針・出典索引・補助ツールです。原文のキャッシュはリポジトリ外に保存します。科学効果データベース全体を収録したものではありません。

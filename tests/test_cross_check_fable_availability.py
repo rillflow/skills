@@ -1,5 +1,4 @@
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -22,11 +21,6 @@ class FableAvailabilityTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.fixture = ROOT / 'tests/fixtures/claude-fable-model-credits.jsonl'
-        # 開発者の環境変数とセッション記録に依存しないよう、HOMEと点検の返答の定型句を分離する。
-        home = self.root / 'home'; home.mkdir()
-        env = patch.dict(os.environ, {'HOME': str(home)})
-        env.start(); self.addCleanup(env.stop)
-        os.environ.pop('CROSS_CHECK_HOOK_REPLY', None)
 
     def events(self):
         return [json.loads(line) for line in self.fixture.read_text().splitlines()]
@@ -37,7 +31,7 @@ class FableAvailabilityTest(unittest.TestCase):
         return read_claude(str(raw))
 
     def test_observed_first_party_model_credits_has_distinct_reason(self):
-        for model in ('claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5'):
+        for model in ('claude-fable-5-1', 'claude-fable-5'):
             parsed = self.parse(self.events())
             self.assertEqual(quota_fallback_reason(parsed, model),
                              'fable_request_model_requires_usage_credits')
