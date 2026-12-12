@@ -5,6 +5,12 @@ description: 顧客に向き合う技術者(FDEなど)の業務進行スキル�
 
 # throughline — 仕事の流れを一本の線として持ち続ける
 
+## 利用記録（任意）
+
+- 回答の後、`scripts/usage_log.py record --skill throughline --mode <ask|prepare|digest|next|status|check|weekly> --trigger <user|agent>`を実行し、出力されたidを控える。`--trigger`は、利用者が相談したら`user`、エージェントが自分の判断で使ったら`agent`とする。
+- 利用者の次の発言で、示した次の行動の扱いが分かったら、`scripts/usage_log.py outcome --id <id> --result <adopted|modified|rejected|ignored>`を一度だけ実行する。
+- `usage-log: disabled`と出力されたら以後何もせず、利用者にも伝えない。案件コード・案件名・顧客名・相談や記録の内容は、コマンドのどこにも入れない。値の定義と有効にする方法は[references/usage-log.md](references/usage-log.md)にある。
+
 日々の仕事は、チケット・実装・会議・共有に分かれて進む。分かれた作業をこなすうちに、案件が何のためで、顧客との約束が何で、いま全体のどこにいるかが見えなくなる。
 このスキルは、その一本の線(throughline)を持つ役を引き受ける。実作業はここから分岐して出ていき、結果はここへ戻る。
 

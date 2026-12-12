@@ -5,6 +5,12 @@ description: ClaudeとCodexに同じ問いを独立に判断させ、食い違�
 
 # cross-check — 2つのモデルの独立判断を主張台帳に残す
 
+## 利用記録（任意）
+
+- 報告の後、`scripts/usage_log.py record --skill cross-check --mode full --trigger <user|agent> --status <completed|incomplete|not_run> --calls <ask.shの起動数> --rounds <交換したラウンド数> --exit-codes=<各ask.shの終了コード>`を実行し、出力されたidを控える。`--status`は、報告1行目の`完了`・`未完了`・`未実行`に合わせて`completed`・`incomplete`・`not_run`とする。`ask.sh`を起動しなかった場合は`--exit-codes`を省く。`--trigger`は、利用者が依頼したら`user`、呼び出し元が自分の判断で使ったら`agent`とする。
+- 利用者の次の発言で推奨の扱いが分かったら、`scripts/usage_log.py outcome --id <id> --result <値>`を一度だけ実行する。値は、推奨どおりに進めた`adopted`、変更して進めた`modified`、明示的に断られた`rejected`、使われずに会話が進んだ`ignored`である。
+- `usage-log: disabled`と出力されたら以後何もせず、利用者にも伝えない。問いや主張の内容はコマンドに入れない。項目と有効にする方法は[references/usage-log.md](references/usage-log.md)にある。
+
 ## 目的
 
 ClaudeとCodexが同じ問いを独立に判断し、食い違った主張だけを相手の原文と根拠で交換する。どの主張が新しい根拠で変わり、どの不一致が判断として残ったかを主張台帳に残す。合意そのものは成果物ではない。
