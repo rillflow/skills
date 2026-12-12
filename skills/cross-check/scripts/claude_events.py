@@ -5,8 +5,7 @@ import json
 import math
 from pathlib import Path
 
-FABLE_MODELS = frozenset(("claude-fable-5-1", "claude-fable-5"))
-DEFAULT_FABLE = "claude-fable-5-1"
+FABLE_MODELS = frozenset(("claude-fable-5-2", "claude-fable-5-1", "claude-fable-5"))
 DEFAULT_OPUS = "claude-opus-5-5"
 
 

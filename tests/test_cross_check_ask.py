@@ -20,6 +20,19 @@ assert SPEC and SPEC.loader
 SPEC.loader.exec_module(run_cli)
 
 
+class AskModelListTest(unittest.TestCase):
+    def test_fable_models_in_ask_sh_match_claude_events(self):
+        import re
+        from claude_events import DEFAULT_OPUS, FABLE_MODELS
+        text = SCRIPT.read_text(encoding="utf-8")
+        case = re.search(r'^\s*(claude-fable[^)]*)\) POLICY_ARGS=\(.*--fallback-model (\S+)\)', text, re.M)
+        self.assertIsNotNone(case)
+        self.assertEqual(frozenset(case.group(1).split("|")), FABLE_MODELS)
+        self.assertEqual(case.group(2), DEFAULT_OPUS)
+        # モデルの省略時に既定のモデルIDを補わない。
+        self.assertIsNone(re.search(r'\|\| MODEL=', text))
+
+
 class AskTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -31,6 +44,11 @@ class AskTest(unittest.TestCase):
         self.prompt.write_text("質問", encoding="utf-8")
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"])
         self.env.pop("CDPATH", None)
+        self.env.pop("CROSS_CHECK_HOOK_REPLY", None)
+        # 開発者のセッション記録(~/.claude/projects・~/.codex/sessions)を読まないよう、HOMEを分離する。
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.env["HOME"] = str(self.home)
         for name in ("codex", "claude"):
             cli = self.bin / name
             cli.write_text(
@@ -98,6 +116,80 @@ class AskTest(unittest.TestCase):
                 self.assertEqual(meta["status"], "ok")
                 self.assertEqual(meta["model_observed"], "synthetic-model")
                 self.assertEqual(Path(meta["out"]).read_text(encoding="utf-8").strip(), "応答です。")
+
+    def test_claude_model_omitted_uses_cli_default_without_fallback(self):
+        self.python_cli("claude", "import json, sys\nsys.stdin.read()\n"
+                        "open(sys.argv[0] + '.args', 'w').write(json.dumps(sys.argv[1:]))\n"
+                        "usage = {} if 'NO_USAGE' in __import__('os').environ else {'cli-default-model': {}}\n"
+                        "print(json.dumps({'type': 'result', 'session_id': 's', 'result': '応答です。', 'modelUsage': usage}))\n")
+        for observed in (True, False):
+            with self.subTest(observed=observed):
+                env = dict(self.env)
+                if not observed:
+                    env["NO_USAGE"] = "1"
+                out_dir = self.root / f"default-{observed}"
+                result = subprocess.run(
+                    ["bash", str(SCRIPT), "claude", "--prompt-file", str(self.prompt), "--out-dir", str(out_dir),
+                     "--cwd", str(self.root), "--timeout", "5"],
+                    cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
+                args = json.loads((self.bin / "claude.args").read_text(encoding="utf-8"))
+                self.assertNotIn("--model", args)
+                self.assertEqual(list(out_dir.glob("*.attempt-*")), [])
+                meta = self.meta(result)
+                self.assertIsNone(meta["model_requested"])
+                self.assertIsNone(meta["model_primary"])
+                self.assertIsNone(meta["model_attempted"])
+                self.assertIsNone(meta["model_mismatch"])
+                self.assertFalse(meta["approved_fallback"])
+                self.assertEqual(meta["attempts"], [])
+                if observed:
+                    self.assertEqual((result.returncode, meta["status"]), (0, "ok"), result.stderr)
+                    self.assertEqual(meta["model_observed"], "cli-default-model")
+                else:
+                    self.assertEqual((result.returncode, meta["status"]), (4, "model_unverified"), result.stderr)
+                    self.assertIsNone(meta["model_observed"])
+
+    def test_hook_reply_answer_is_kept_unless_pattern_is_configured(self):
+        reply = "点検しました。"
+        self.python_cli("codex", "import sys\nsys.stdin.read()\nprint('model: synthetic-model', file=sys.stderr)\n"
+                        f"print({reply!r})\n")
+        self.python_cli("claude", "import json, sys\nsys.stdin.read()\n"
+                        f"print(json.dumps({{'type': 'result', 'session_id': 's', 'result': {reply!r}, "
+                        "'modelUsage': {'synthetic-model': {}}}))\n")
+        for side in ("codex", "claude"):
+            for pattern, expected in (("", (0, "ok")), ("点検しました", (6, "output_unverified"))):
+                with self.subTest(side=side, pattern=pattern):
+                    env = dict(self.env)
+                    if pattern:
+                        env["CROSS_CHECK_HOOK_REPLY"] = pattern
+                    out_dir = self.root / f"hook-{side}-{bool(pattern)}"
+                    result = subprocess.run(
+                        ["bash", str(SCRIPT), side, "--prompt-file", str(self.prompt), "--out-dir", str(out_dir),
+                         "--cwd", str(self.root), "--timeout", "5", "--model", "synthetic-model"],
+                        cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
+                    meta = self.meta(result)
+                    self.assertEqual((result.returncode, meta["status"]), expected, result.stderr)
+                    self.assertEqual(Path(meta["out"]).read_text(encoding="utf-8").strip(), reply)
+
+    def test_invalid_hook_reply_pattern_stops_before_cli_and_records_meta(self):
+        for side in ("codex", "claude"):
+            for pattern in ("(", "a|"):
+                with self.subTest(side=side, pattern=pattern):
+                    if self.marker.exists():
+                        self.marker.unlink()
+                    env = dict(self.env, CROSS_CHECK_HOOK_REPLY=pattern)
+                    out_dir = self.root / f"bad-hook-{side}-{len(pattern)}"
+                    result = subprocess.run(
+                        ["bash", str(SCRIPT), side, "--prompt-file", str(self.prompt), "--out-dir", str(out_dir),
+                         "--cwd", str(self.root), "--timeout", "5", "--model", "synthetic-model"],
+                        cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertFalse(self.marker.exists())
+                    self.assertIn("CROSS_CHECK_HOOK_REPLY", result.stderr)
+                    meta = self.meta(result)
+                    self.assertEqual((meta["exit_code"], meta["status"]), (2, "usage_error"))
+                    self.assertIn("CROSS_CHECK_HOOK_REPLY", meta["note"])
+                    self.assertIn("CROSS_CHECK_HOOK_REPLY", Path(meta["err"]).read_text(encoding="utf-8"))
 
     def test_relative_cwd_and_paths_are_resolved_from_caller(self):
         work = self.root / "work area"
