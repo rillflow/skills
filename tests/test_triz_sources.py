@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import socket
 import ssl
@@ -23,8 +25,8 @@ class _FakeResponse:
     def __exit__(self, *_):
         return False
 
-    def read(self) -> bytes:
-        return self._body
+    def read(self, size: int = -1) -> bytes:
+        return self._body if size < 0 else self._body[:size]
 
 
 SCRIPT = Path(__file__).parents[1] / "skills" / "ideation" / "scripts" / "triz_sources.py"
@@ -255,6 +257,272 @@ class TrizSourcesTest(unittest.TestCase):
                     triz_sources.read_group(cache, group, duplicate_id)
 
 
+def _fixture_documents(extra_ids=(), drop_ids=()):
+    """索引の全文書と、指定した索引外文書を持つMATRIZ REST応答の文書。"""
+    catalog = triz_sources.load_catalog()
+    source_index = triz_sources.load_source_index()
+    sources = triz_sources.SECTION_SOURCE_DOCUMENTS
+    documents = []
+    for indexed in source_index["documents"]:
+        identifier = str(indexed["id"])
+        if identifier in drop_ids:
+            continue
+        content = "<p>Fixture body</p>"
+        if identifier == sources["principles"]:
+            content = "".join(
+                f"<h4>Principle {number}. Fixture</h4><p>Condition {number}</p>"
+                for number in catalog["principles"]
+            )
+        if identifier == sources["standards"]:
+            content = "".join(
+                f"<h4>{number}. Fixture</h4><p>Condition {number}</p>"
+                for number in catalog["standards"]
+            )
+        documents.append({
+            "id": int(identifier), "link": indexed["url"],
+            "title": {"rendered": indexed["title"]}, "content": {"rendered": content},
+        })
+    for identifier in extra_ids:
+        documents.append({
+            "id": int(identifier), "link": f"https://wiki.matriz.org/docs/extra-{identifier}/",
+            "title": {"rendered": f"Extra {identifier}"}, "content": {"rendered": "<p>Extra</p>"},
+        })
+    return documents
+
+
+def _fixture_fetcher(documents, per_page=100, total_pages_header=True, calls=None):
+    """per_pageごとにpageへ分け、WordPress RESTと同じくtotal pagesをheaderで返す。"""
+    pages = [documents[start:start + per_page] for start in range(0, len(documents), per_page)]
+
+    def fetch(url):
+        if calls is not None:
+            calls.append(url)
+        if "wp-json" in url:
+            page = int(parse_qs(urlparse(url).query)["page"][0])
+            selected = pages[page - 1] if page <= len(pages) else []
+            headers = {"content-type": "application/json; charset=utf-8"}
+            if total_pages_header:
+                headers["x-wp-totalpages"] = str(len(pages))
+            return json.dumps(selected).encode(), headers
+        part = url.rsplit("-", 1)[1].removesuffix(".asp")
+        html = f"<!--begin container_2--><h3>ЧАСТЬ {part}. Fixture</h3><p>ARIZ</p><!--end container_2-->"
+        return html.encode("cp1251"), {"content-type": "text/html; charset=windows-1251"}
+
+    return fetch
+
+
+class RemoteDocumentSetTest(unittest.TestCase):
+    """公開wikiの文書数が索引と異なる場合の取得結果。"""
+
+    def fetch(self, fetcher):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        cache = Path(temporary.name) / "cache"
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            manifest = triz_sources.fetch_cache(cache, refresh=True, fetcher=fetcher)
+        return cache, manifest, stderr.getvalue()
+
+    def test_exact_match_stores_every_indexed_document_without_warning(self):
+        indexed_count = triz_sources.load_source_index()["document_count"]
+        cache, manifest, stderr = self.fetch(_fixture_fetcher(_fixture_documents()))
+        self.assertTrue(manifest["complete"])
+        self.assertEqual(indexed_count, manifest["document_count"])
+        self.assertEqual([], manifest["extra_document_ids"])
+        self.assertEqual(0, manifest["extra_document_count"])
+        self.assertEqual("", stderr)
+        self.assertEqual(indexed_count, len(triz_sources.read_group(cache, "documents", None)))
+
+    def test_remote_extra_document_warns_and_is_recorded_but_not_stored(self):
+        indexed_count = triz_sources.load_source_index()["document_count"]
+        cache, manifest, stderr = self.fetch(_fixture_fetcher(_fixture_documents(extra_ids=("990001",))))
+        self.assertTrue(manifest["complete"])
+        self.assertEqual(indexed_count, manifest["document_count"])
+        self.assertEqual(["990001"], manifest["extra_document_ids"])
+        self.assertEqual(1, manifest["extra_document_count"])
+        self.assertIn("警告", stderr)
+        self.assertIn("990001", stderr)
+        self.assertFalse((cache / "documents" / "990001.json").exists())
+        self.assertEqual(indexed_count, len(triz_sources.read_group(cache, "documents", None)))
+
+        # 記録した索引外文書を改変したmanifestは再利用しない。
+        manifest["extra_document_ids"] = []
+        triz_sources.write_json(cache / "manifest.json", manifest)
+        with self.assertRaises(triz_sources.CacheStateError):
+            triz_sources.read_group(cache, "documents", None)
+
+    def test_remote_missing_indexed_document_fails_and_names_the_ids(self):
+        missing = str(triz_sources.load_source_index()["documents"][1]["id"])
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        cache = Path(temporary.name) / "cache"
+        fetcher = _fixture_fetcher(_fixture_documents(drop_ids=(missing,)))
+        with self.assertRaisesRegex(triz_sources.SourceFormatError, missing):
+            triz_sources.fetch_cache(cache, refresh=True, fetcher=fetcher)
+        manifest = triz_sources.read_json(cache / "manifest.json")
+        self.assertFalse(manifest["complete"])
+        self.assertIn(missing, manifest["error"])
+        with self.assertRaises(triz_sources.CacheStateError):
+            triz_sources.read_group(cache, "documents", None)
+
+    def test_pagination_follows_three_pages_with_and_without_total_pages_header(self):
+        indexed_count = triz_sources.load_source_index()["document_count"]
+        for header in (True, False):
+            with self.subTest(total_pages_header=header):
+                calls = []
+                # 索引外文書を足し、per_page=50で3 pageに分ける。最後のpageは満杯でない。
+                documents = _fixture_documents(extra_ids=tuple(str(990000 + n) for n in range(10)))
+                self.assertEqual(3, -(-len(documents) // 50))
+                fetcher = _fixture_fetcher(documents, per_page=50, total_pages_header=header, calls=calls)
+                with unittest.mock.patch.object(triz_sources, "MATRIZ_PER_PAGE", 50):
+                    cache, manifest, _ = self.fetch(fetcher)
+                    triz_sources.read_group(cache, "documents", None)
+                page_sources = [s for s in manifest["sources"] if s["id"].startswith("matriz-docs-")]
+                self.assertEqual(["matriz-docs-1", "matriz-docs-2", "matriz-docs-3"], [s["id"] for s in page_sources])
+                self.assertEqual(3, sum("wp-json" in url for url in calls))
+                self.assertEqual(indexed_count + 10, sum(s["document_count"] for s in page_sources))
+                self.assertTrue((cache / "raw" / "matriz-docs-3.json").exists())
+
+    def test_full_last_page_without_header_stops_at_empty_page(self):
+        calls = []
+        documents = _fixture_documents()
+        per_page = len(documents)  # 1 pageが満杯で終わり、headerもない。
+        fetcher = _fixture_fetcher(documents, per_page=per_page, total_pages_header=False, calls=calls)
+        with unittest.mock.patch.object(triz_sources, "MATRIZ_PER_PAGE", per_page):
+            cache, manifest, _ = self.fetch(fetcher)
+            triz_sources.read_group(cache, "documents", None)
+        self.assertEqual(2, sum("wp-json" in url for url in calls))
+        self.assertFalse((cache / "raw" / "matriz-docs-2.json").exists())
+
+    def test_endless_pages_stop_at_the_page_limit(self):
+        def endless(url):
+            if "wp-json" in url:
+                page = int(parse_qs(urlparse(url).query)["page"][0])
+                return json.dumps([{"id": 900000 + page}]).encode(), {"x-wp-totalpages": "1000"}
+            raise AssertionError("ARIZ must not be fetched")
+
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        with unittest.mock.patch.object(triz_sources, "MATRIZ_MAX_PAGES", 3):
+            with self.assertRaisesRegex(triz_sources.SourceFormatError, "3 page"):
+                triz_sources.fetch_cache(Path(temporary.name) / "cache", refresh=True, fetcher=endless)
+
+    def test_refresh_with_fewer_pages_removes_stale_page_files(self):
+        documents = _fixture_documents(extra_ids=tuple(str(990000 + n) for n in range(10)))
+        cache, _, _ = self.fetch(_fixture_fetcher(documents, per_page=50))
+        self.assertTrue((cache / "raw" / "matriz-docs-3.json").exists())
+        with contextlib.redirect_stderr(io.StringIO()):
+            triz_sources.fetch_cache(cache, refresh=True, fetcher=_fixture_fetcher(documents))
+        self.assertFalse((cache / "raw" / "matriz-docs-3.json").exists())
+        triz_sources.read_group(cache, "documents", None)
+
+    def test_page_with_more_documents_than_per_page_fails_without_complete_manifest(self):
+        # 1 pageに103件を返すremote。取得を成功させるとreadが毎回失敗するため、取得で止める。
+        documents = _fixture_documents()
+        self.assertGreater(len(documents), triz_sources.MATRIZ_PER_PAGE)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        cache = Path(temporary.name) / "cache"
+        fetcher = _fixture_fetcher(documents, per_page=len(documents))
+        with self.assertRaisesRegex(triz_sources.SourceFormatError, "上限100件"):
+            triz_sources.fetch_cache(cache, refresh=True, fetcher=fetcher)
+        self.assertFalse(triz_sources.read_json(cache / "manifest.json")["complete"])
+
+    def test_fetch_runs_the_read_verification_before_marking_complete(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        cache = Path(temporary.name) / "cache"
+
+        def rejecting_verification(*_):
+            raise triz_sources.CacheStateError("verification rejected")
+
+        with unittest.mock.patch.object(triz_sources, "verify_complete_cache", rejecting_verification):
+            with self.assertRaisesRegex(triz_sources.CacheStateError, "verification rejected"):
+                triz_sources.fetch_cache(cache, refresh=True, fetcher=_fixture_fetcher(_fixture_documents()))
+        manifest = triz_sources.read_json(cache / "manifest.json")
+        self.assertFalse(manifest["complete"])
+        self.assertIn("verification rejected", manifest["error"])
+
+    def test_remote_element_without_id_is_a_format_error(self):
+        for broken in ({"title": {"rendered": "no id"}}, "not a dict", {"id": None}):
+            with self.subTest(element=broken):
+                documents = _fixture_documents() + [broken]
+                temporary = tempfile.TemporaryDirectory()
+                self.addCleanup(temporary.cleanup)
+                cache = Path(temporary.name) / "cache"
+                with self.assertRaisesRegex(triz_sources.SourceFormatError, "document IDのない要素"):
+                    triz_sources.fetch_cache(cache, refresh=True, fetcher=_fixture_fetcher(documents))
+                self.assertFalse(triz_sources.read_json(cache / "manifest.json")["complete"])
+
+    def test_short_total_pages_header_is_named_in_the_missing_documents_error(self):
+        documents = _fixture_documents()
+        for header in ("0", "1"):
+            with self.subTest(header=header):
+                fixture = _fixture_fetcher(documents, per_page=50)
+
+                def understated(url, fixture=fixture, header=header):
+                    body, headers = fixture(url)
+                    if "wp-json" in url:
+                        headers["x-wp-totalpages"] = header
+                    return body, headers
+
+                temporary = tempfile.TemporaryDirectory()
+                self.addCleanup(temporary.cleanup)
+                with unittest.mock.patch.object(triz_sources, "MATRIZ_PER_PAGE", 50):
+                    with self.assertRaises(triz_sources.SourceFormatError) as raised:
+                        triz_sources.fetch_cache(
+                            Path(temporary.name) / "cache", refresh=True, fetcher=understated
+                        )
+                message = str(raised.exception)
+                self.assertIn("索引の文書がありません", message)
+                self.assertIn("読んだpage数=1", message)
+                self.assertIn(f"x-wp-totalpages='{header}'", message)
+
+    def test_refresh_removes_stale_derived_files_without_following_symlinks(self):
+        cache, _, _ = self.fetch(_fixture_fetcher(_fixture_documents()))
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        outside_file = Path(outside.name) / "keep.json"
+        outside_file.write_text("{}")
+        stale_files = [cache / group / "999999.json" for group in ("documents", "principles", "standards", "ariz")]
+        for stale in stale_files:
+            stale.write_text("{}")
+        (cache / "documents" / "linked.json").symlink_to(outside_file)
+        with self.assertRaises(triz_sources.CacheStateError):
+            triz_sources.read_group(cache, "documents", None)
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            triz_sources.fetch_cache(cache, refresh=True, fetcher=_fixture_fetcher(_fixture_documents()))
+        for stale in stale_files:
+            self.assertFalse(stale.exists(), stale)
+        self.assertFalse((cache / "documents" / "linked.json").is_symlink())
+        self.assertTrue(outside_file.exists())
+        triz_sources.read_group(cache, "documents", None)
+
+        # symlinkのfolderはたどらず、参照先のfileを消さない。
+        linked_directory = Path(outside.name) / "ariz"
+        linked_directory.mkdir()
+        (linked_directory / "999999.json").write_text("{}")
+        for path in (cache / "ariz").iterdir():
+            path.unlink()
+        (cache / "ariz").rmdir()
+        (cache / "ariz").symlink_to(linked_directory, target_is_directory=True)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(triz_sources.CacheStateError):
+                triz_sources.fetch_cache(cache, refresh=True, fetcher=_fixture_fetcher(_fixture_documents()))
+        self.assertTrue((linked_directory / "999999.json").exists())
+
+    def test_manifest_written_before_extra_fields_existed_still_validates(self):
+        # 旧版のmanifestは2 page(100件・3件)を記録し、索引外文書のfieldを持たない。
+        cache, manifest, _ = self.fetch(_fixture_fetcher(_fixture_documents()))
+        self.assertEqual([100, 3], [s["document_count"] for s in manifest["sources"] if s["id"].startswith("matriz-docs-")])
+        del manifest["extra_document_ids"]
+        del manifest["extra_document_count"]
+        triz_sources.write_json(cache / "manifest.json", manifest)
+        self.assertEqual(40, len(triz_sources.read_group(cache, "principles", None)))
+        triz_sources.fetch_cache(cache, refresh=False, fetcher=lambda _: self.fail("complete cache must not refetch"))
+
+
 class FetchErrorClassificationTest(unittest.TestCase):
     def classify(self, error):
         return triz_sources.classify_fetch_error("https://example.test/doc", error)
@@ -308,6 +576,23 @@ class FetchErrorClassificationTest(unittest.TestCase):
                 triz_sources.http_get("https://example.test/doc")
         self.assertEqual(1, len(refused))
 
+    def test_response_over_the_size_limit_is_rejected(self):
+        def oversized(request, timeout):
+            return _FakeResponse(b"x" * 11, {"Content-Type": "application/json"})
+
+        with unittest.mock.patch.object(triz_sources, "MAX_RESPONSE_BYTES", 10):
+            with unittest.mock.patch.object(triz_sources, "urlopen", oversized):
+                with self.assertRaises(triz_sources.SourceFetchError) as raised:
+                    triz_sources.http_get("https://example.test/doc")
+                self.assertEqual("response-too-large", raised.exception.category)
+                self.assertIn("10 bytes", str(raised.exception))
+                with unittest.mock.patch.object(
+                    triz_sources, "urlopen",
+                    lambda request, timeout: _FakeResponse(b"x" * 10, {}),
+                ):
+                    self.assertEqual(b"x" * 10, triz_sources.http_get("https://example.test/doc")[0])
+        self.assertEqual(20 * 1024 * 1024, triz_sources.MAX_RESPONSE_BYTES)
+
 
 class DefaultCacheTest(unittest.TestCase):
     def test_cache_argument_is_optional_and_environment_overrides_the_default(self):
@@ -326,6 +611,24 @@ class DefaultCacheTest(unittest.TestCase):
             parser.parse_args(["read", "--group", "principles", "--cache", "/var/tmp/explicit"]).cache,
         )
 
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_usage_errors_exit_64_and_help_exits_zero(self):
+        for arguments, expected in (([], 64), (["read"], 64), (["read", "--group", "bad"], 64), (["--help"], 0), (["read", "--help"], 0)):
+            with self.subTest(arguments=arguments):
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as raised:
+                        triz_sources.main(arguments)
+                self.assertEqual(expected, raised.exception.code)
+
+    def test_missing_cache_exits_2_and_hint_uses_the_resolved_script_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                code = triz_sources.main(["read", "--group", "principles", "--cache", str(Path(directory) / "missing")])
+        self.assertEqual(2, code)
+        self.assertIn(str(SCRIPT.resolve()), stderr.getvalue())
 
 if __name__ == "__main__":
     unittest.main()
