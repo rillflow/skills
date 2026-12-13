@@ -8,6 +8,8 @@
 - [throughline](skills/throughline/README.md): 顧客と向き合う仕事で、会議の準備や議事録の整理、今日の優先順位の相談に答えます。案件を続けて扱うときは、目的・約束・分岐した作業を台帳に残します。顧客から受け取った情報を読める環境は、利用者の設定で決めます。
 - [cross-check](skills/cross-check/README.md): 答えが決まっていない問いを、ClaudeとCodexに独立に判断させます。食い違った主張だけを根拠と一緒に交換し、結果を主張台帳に残します。
 
+- [prior-work-check](skills/prior-work-check/README.md): 既存成果・正本・担当を確認し、重複調査と実装を避けます。
+
 ## インストール
 
 使うスキルを選んで追加します。
@@ -21,6 +23,8 @@ npx skills add rillflow/skills
 ```bash
 npx skills add rillflow/skills --skill ideation
 ```
+
+利用者ごとの設定は[ローカルとの併用](docs/local-adaptation.md)に従って分離します。共通更新でローカルの権限・設定を上書きしません。
 
 ## 構成と管理
 
