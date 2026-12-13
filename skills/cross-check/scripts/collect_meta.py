@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """ask.shの実行結果から応答本文とmetaを確定する。
 
-Codexはrollout、Claudeは--output-format stream-json --verboseの出力とセッション記録から、
+CodexはCLI出力と明示された個別記録、Claudeはstream-json出力から、
 実際に使われたモデルとeffortを読み取る。終了コードはask.shの規約に従う。
 """
 from __future__ import annotations
 
 import argparse
-import glob
+import hashlib
 import json
 import os
 import re
 import warnings
 import sys
 
-from claude_events import read_claude, DEFAULT_OPUS, FABLE_MODELS
+from claude_events import read_claude
+from pathlib import Path
 
 # 点検の返答の定型句。環境変数CROSS_CHECK_HOOK_REPLYが未設定または空なら、検出と復元を行わない。
 MAX_HOOK_REPLY_CHARS = 400
@@ -36,36 +37,53 @@ def read_text(path: str, limit: int | None = None) -> str:
         return ""
 
 
-def codex_rollout(session_id: str) -> str | None:
-    pattern = os.path.expanduser(f"~/.codex/sessions/*/*/*/rollout-*{session_id}.jsonl")
-    files = glob.glob(pattern)
-    return files[0] if files else None
+def explicit_codex_record(path: str, session_id: str | None) -> tuple[str, str, str]:
+    source = Path(path).expanduser()
+    if not session_id or source.is_symlink() or not source.is_file():
+        raise ValueError("explicit record unavailable")
+    identities = []
+    raw = source.read_bytes()
+    text = raw.decode("utf-8")
+    for line in text.splitlines():
+        value = json.loads(line)
+        if not isinstance(value, dict):
+            raise ValueError("invalid record")
+        payload = value.get("payload") or {}
+        if not isinstance(payload, dict):
+            raise ValueError("invalid record payload")
+        if value.get("type") == "turn_context" and any(payload.get(key) is not None and not isinstance(payload[key], str) for key in ("model", "effort")):
+            raise ValueError("invalid model metadata")
+        if value.get("type") == "session_meta":
+            identities.append((value.get("payload") or {}).get("id"))
+    if not identities or any(value != session_id for value in identities):
+        raise ValueError("record session mismatch")
+    return str(source), text, hashlib.sha256(raw).hexdigest()
 
 
-def read_rollout(path: str) -> tuple[str | None, str | None, list[str]]:
+def read_rollout(path: str, text: str | None = None) -> tuple[str | None, str | None, list[str]]:
     model = effort = None
     messages: list[str] = []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            payload = rec.get("payload") or {}
-            channel, phase = payload.get("channel"), payload.get("phase")
-            final = ((channel == "final" and phase in (None, "final_answer"))
-                     or (channel is None and phase == "final_answer"))
-            if (rec.get("type") == "response_item" and payload.get("type") == "message"
-                    and payload.get("role") == "assistant" and final):
-                text = "".join(
-                    c.get("text", "") for c in payload.get("content", [])
-                    if isinstance(c, dict) and c.get("type") == "output_text"
-                ).strip()
-                if text:
-                    messages.append(text)
-            if rec.get("type") == "turn_context":
-                model = payload.get("model") or model
-                effort = payload.get("effort") or effort
+    text = Path(path).read_text(encoding="utf-8") if text is None else text
+    for line in text.splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        payload = rec.get("payload") or {}
+        channel, phase = payload.get("channel"), payload.get("phase")
+        final = ((channel == "final" and phase in (None, "final_answer"))
+                 or (channel is None and phase == "final_answer"))
+        if (rec.get("type") == "response_item" and payload.get("type") == "message"
+                and payload.get("role") == "assistant" and final):
+            text = "".join(
+                c.get("text", "") for c in payload.get("content", [])
+                if isinstance(c, dict) and c.get("type") == "output_text"
+            ).strip()
+            if text:
+                messages.append(text)
+        if rec.get("type") == "turn_context":
+            model = payload.get("model") or model
+            effort = payload.get("effort") or effort
     return model, effort, messages
 
 
@@ -73,15 +91,21 @@ def add_note(meta: dict, note: str) -> None:
     meta["note"] = f"{meta['note']}; {note}" if meta["note"] else note
 
 
-def collect_codex(meta: dict, out: str, errtxt: str, hook_reply: str) -> None:
+def collect_codex(meta: dict, out: str, errtxt: str, hook_reply: str, record_file: str | None = None) -> None:
     header_model = re.search(r"^model:\s*(\S+)", errtxt, re.M)
     session = re.search(r"^session id:\s*(\S+)", errtxt, re.M)
     if session:
         meta["session_id"] = session.group(1)
-        rollout = codex_rollout(session.group(1))
+        rollout = None
+        if record_file:
+            try:
+                rollout, record_text, meta["record_sha256"] = explicit_codex_record(record_file, session.group(1))
+                model, effort, messages = read_rollout(rollout, record_text)
+            except (OSError, ValueError, TypeError, AttributeError, UnicodeError):
+                rollout = None
+                meta["record_error"] = "explicit_record_unverified"
         if rollout:
             meta["rollout_file"] = rollout
-            model, effort, messages = read_rollout(rollout)
             if effort:
                 meta["effort"] = effort
                 meta["effort_source"] = "rollout turn_context.payload.effort"
@@ -91,6 +115,8 @@ def collect_codex(meta: dict, out: str, errtxt: str, hook_reply: str) -> None:
                 if header_model and header_model.group(1) != model:
                     add_note(meta, f"stderr header model={header_model.group(1)} differs from rollout")
             replace_hook_reply(meta, out, messages, hook_reply)
+    if record_file and not session:
+        meta["record_error"] = "session_id_unobserved"
     if meta["model_observed"] is None and header_model:
         meta["model_observed"] = header_model.group(1)
         meta["model_observed_source"] = "stderr header"
@@ -166,13 +192,6 @@ def collect_claude(meta: dict, out: str, raw: str, timed_out: bool, hook_reply: 
     if parsed["models"]:
         meta["model_observed"] = ",".join(parsed["models"])
         meta["model_observed_source"] = "claude terminal result modelUsage"
-    transcripts = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{sid}.jsonl")) if sid else []
-    if transcripts:
-        meta["transcript"] = transcripts[0]
-        for m in re.finditer(r'"effort":"([a-z]+)"', read_text(transcripts[0])):
-            meta["effort"] = m.group(1)
-        if meta["effort"]:
-            meta["effort_source"] = "claude transcript effort field (last)"
     with open(out, "w", encoding="utf-8") as f:
         f.write(parsed["body"])
     if parsed["is_error"]:
@@ -255,7 +274,7 @@ def collect(args: argparse.Namespace) -> tuple[dict, int]:
         add_note(meta, hook_error)
     errtxt = read_text(args.err)
     if args.side == "codex":
-        collect_codex(meta, args.out, errtxt, hook_reply)
+        collect_codex(meta, args.out, errtxt, hook_reply, args.codex_record)
     else:
         forced = collect_claude(meta, args.out, args.raw, timed_out, hook_reply)
         if forced is not None and exit_code == 0:
@@ -265,15 +284,6 @@ def collect(args: argparse.Namespace) -> tuple[dict, int]:
     output_unverified = is_hook_reply(body.strip(), hook_reply)
     if output_unverified:
         add_note(meta, "hook check reply could not be matched to a preceding final response; original .out preserved")
-    attempts = meta["attempts"]
-    if (runner and runner.get("fallback_used") is True and len(attempts) == 2
-            and args.side == "claude" and args.model in FABLE_MODELS
-            and attempts[0].get("model_requested") == args.model
-            and attempts[1].get("model_requested") == DEFAULT_OPUS
-            and runner.get("fallback_model") == DEFAULT_OPUS):
-        meta["approved_fallback"] = True
-        meta["fallback_reason"] = attempts[0].get("fallback_reason")
-        meta["model_attempted"] = DEFAULT_OPUS
     requested, observed = meta["model_attempted"], meta["model_observed"]
     if requested and observed:
         meta["model_mismatch"] = requested not in observed.split(",")
@@ -301,6 +311,8 @@ def collect(args: argparse.Namespace) -> tuple[dict, int]:
         meta["status"], exit_code = "model_mismatch", 5
     elif exit_code != 0:
         meta["status"] = "error"
+    elif meta.get("record_error"):
+        meta["status"], exit_code = "record_unverified", 2
     elif not body.strip():
         meta["status"], exit_code = "empty_output", 3
     elif observed is None:
@@ -317,6 +329,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--side", choices=["codex", "claude"], required=True)
     p.add_argument("--model", default="")
+    p.add_argument("--codex-record", help="このCodex呼出に対応する許可済みの個別記録。自動探索しない")
     p.add_argument("--model-requested", default=None)
     p.add_argument("--effort", required=True)
     p.add_argument("--exit-code", type=int, required=True)
@@ -333,7 +346,10 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--raw", required=True)
     p.add_argument("--meta", required=True)
     p.add_argument("--hook-reply", default=os.environ.get("CROSS_CHECK_HOOK_REPLY", ""))
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.codex_record and args.side != "codex":
+        p.error("--codex-record requires codex")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:

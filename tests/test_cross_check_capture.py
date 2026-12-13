@@ -26,13 +26,13 @@ class CaptureTest(unittest.TestCase):
         self.assertNotIn('private_diagnostic', public)
 
     def test_observed_quota_survives_public_capture_and_parser(self):
-        from claude_events import read_claude, quota_fallback_reason
+        from claude_events import read_claude
         path = Path(__file__).parent / 'fixtures/claude-session-quota.jsonl'
         events = [capture.public_event(json.loads(line)) for line in path.read_text().splitlines()]
         self.root.joinpath('captured.jsonl').write_text('\n'.join(json.dumps(e) for e in events))
         parsed = read_claude(str(self.root / 'captured.jsonl'))
-        self.assertEqual(quota_fallback_reason(parsed, 'claude-fable-5-1'),
-                         'fable_request_usage_limit')
+        self.assertEqual(parsed['error_kind'], 'usage_limit_reached')
+        self.assertTrue(parsed['is_error'])
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -240,11 +240,10 @@ print(json.dumps({'type':'result','result':'native failure','is_error':True,'mod
 sys.exit(1)
 ''')
                 result = capture.capture_policy([sys.executable, str(script), '--model', 'claude-fable-5-1'],
-                    cwd=case, prompt_file=self.prompt, output_dir=case/'out', timeout=5,
-                    primary_model='claude-fable-5-1')
-                attempts = result['policy_result']['attempts']
-                self.assertEqual(len(attempts), 2 if mode == 'quota' else 1)
-                self.assertEqual(result['caller_exit_code'], 0 if mode in ('normal','quota') else 1)
+                    cwd=case, prompt_file=self.prompt, output_dir=case/'out', timeout=5)
+                attempts = result['captured_attempts']
+                self.assertEqual(len(attempts), 1)
+                self.assertEqual(result['caller_exit_code'], 0 if mode == 'normal' else 1)
                 self.assertEqual(result['policy_exit_code'], result['caller_exit_code'])
                 self.assertTrue(result['process_reaped'])
                 self.assertTrue(result['cleanup_complete'])

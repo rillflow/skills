@@ -14,7 +14,6 @@ import tempfile
 import time
 from pathlib import Path
 
-from claude_events import read_claude, quota_fallback_reason
 
 CANCEL_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 TERM_GRACE_SEC = 2.0
@@ -174,66 +173,7 @@ def run_once(args: argparse.Namespace) -> dict:
 
 
 def run(args: argparse.Namespace) -> dict:
-    if not getattr(args, "fallback_model", None):
-        return run_once(args)
-    deadline = time.monotonic() + args.timeout
-    requested = args.primary_model
-    try:
-        prompt = Path(args.stdin).read_bytes()
-    except OSError:
-        return run_once(args)
-    prompt_sha256 = hashlib.sha256(prompt).hexdigest()
-    attempts = []
-    final = None
-    for number, model in enumerate((requested, args.fallback_model), 1):
-        remaining = deadline - time.monotonic()
-        if number > 1 and getattr(args, "external_cancel", lambda: None)() is not None:
-            final["fallback_decision"] = "cancelled_before_retry"
-            break
-        if number > 1 and remaining <= 0:
-            final["fallback_decision"] = "deadline_exhausted"
-            break
-        prefix = args.stdout.removesuffix(".raw.json")
-        attempt_args = argparse.Namespace(**vars(args))
-        attempt_args.stdout = f"{prefix}.attempt-{number}.raw.json"
-        attempt_args.stderr = f"{prefix}.attempt-{number}.err"
-        attempt_args.input_bytes = prompt
-        attempt_args.timeout = max(0, remaining)
-        attempt_args.deadline = deadline
-        attempt_args.command = list(args.command)
-        attempt_args.command[attempt_args.command.index("--model") + 1] = model
-        started = time.monotonic()
-        state = run_once(attempt_args)
-        parsed = read_claude(attempt_args.stdout)
-        body_path = f"{prefix}.attempt-{number}.out"
-        artifact_errors = []
-        try:
-            Path(body_path).write_text(parsed["body"], encoding="utf-8")
-            shutil.copyfile(attempt_args.stdout, args.stdout)
-            shutil.copyfile(attempt_args.stderr, args.stderr)
-        except OSError as ex:
-            artifact_errors.append(f"{type(ex).__name__}: {ex}")
-        reason = quota_fallback_reason(parsed, model)
-        attempts.append({**state, "number": number, "model_requested": model,
-                         "model_observed": parsed["models"], "error_kind": parsed["error_kind"],
-                         "rate_limit_info": parsed["rate_limit_info"],
-                         "rate_limit_events": parsed["rate_limit_events"],
-                         "rate_limit_events_safe": parsed["rate_limit_events_safe"],
-                         "quota_eligible": reason == "fable_request_usage_limit",
-                         "fallback_eligible": reason is not None, "fallback_reason": reason,
-                         "stdout": attempt_args.stdout, "stderr": attempt_args.stderr, "out": body_path,
-                         "elapsed_sec": round(time.monotonic() - started, 3),
-                         "prompt_sha256": prompt_sha256, "artifact_errors": artifact_errors})
-        final = dict(state)
-        if artifact_errors:
-            final.update(artifact_errors=artifact_errors, exit_code=state["exit_code"] or 1)
-            break
-        safe = state["process_reaped"] and state["group_cleanup_complete"] is True and not state["cleanup_errors"]
-        if number == 2 or (state["exit_code"] == 0 and not parsed["is_error"]) or state["timeout"] or state.get("cancel_signal") or not reason or not safe or (getattr(args, "fallback_before_tools_only", False) and parsed["tools_seen"]):
-            break
-    final.update(attempts=attempts, model_requested=requested,
-                 fallback_model=args.fallback_model, fallback_used=len(attempts) == 2)
-    return final
+    return run_once(args)
 
 
 def main() -> int:
@@ -243,8 +183,6 @@ def main() -> int:
     parser.add_argument("--stdin", required=True)
     parser.add_argument("--stdout", required=True)
     parser.add_argument("--stderr", required=True)
-    parser.add_argument("--primary-model")
-    parser.add_argument("--fallback-model")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command[:1] == ["--"]:
@@ -252,12 +190,12 @@ def main() -> int:
     if not args.command or args.timeout < 0:
         parser.error("command and a nonnegative timeout are required")
     outer_cancel = None
-    def cancel_between_attempts(signum, _frame):
+    def cancel_outer(signum, _frame):
         nonlocal outer_cancel
         if outer_cancel is None:
             outer_cancel = signum
     args.external_cancel = lambda: outer_cancel
-    handlers = {sig: signal.signal(sig, cancel_between_attempts) for sig in CANCEL_SIGNALS}
+    handlers = {sig: signal.signal(sig, cancel_outer) for sig in CANCEL_SIGNALS}
     try:
         try:
             result = run(args)

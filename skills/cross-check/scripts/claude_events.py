@@ -5,8 +5,6 @@ import json
 import math
 from pathlib import Path
 
-FABLE_MODELS = frozenset(("claude-fable-5-2", "claude-fable-5-1", "claude-fable-5"))
-DEFAULT_OPUS = "claude-opus-5-5"
 
 
 def same_json(left, right):
@@ -204,45 +202,3 @@ def read_claude(path: str) -> dict:
     result["rate_limit_events_safe"] = all(
         safe_rate_event(event, result["session_id"]) for event in result["rate_limit_events"])
     return result
-
-
-def quota_fallback_reason(parsed: dict, model: str) -> str | None:
-    """既存名を維持し、Fableの使用上限とモデル別credits要求を区別する。"""
-    info = parsed.get("rate_limit_info")
-    if (model not in FABLE_MODELS or not parsed.get("valid") or not parsed.get("is_error")
-            or parsed.get("mixed_sessions") or parsed.get("is_api_error_message") is not True
-            or parsed.get("error_status") != 429 or parsed.get("error_origin") != "first_party"):
-        return None
-    if parsed.get("error_kind") == "model_requires_usage_credits":
-        params_empty = parsed.get("error_params_empty")
-        session_id = parsed.get("session_id")
-        if (isinstance(session_id, str) and session_id.strip()
-                and info is None and parsed.get("rate_limit_events_safe", False)
-                and (params_empty is None or params_empty is True)
-                and all(error in {"rate_limit", "model_requires_usage_credits"}
-                        for error in parsed.get("error_details", []))
-                and parsed.get("models", []) in ([], [model])):
-            return "fable_request_model_requires_usage_credits"
-        return None
-    plain_limit = isinstance(info, dict) and all(
-        info.get(k) is None for k in ("overageStatus", "overageDisabledReason", "limitScope"))
-    disabled_extra_usage = (isinstance(info, dict) and info.get("overageStatus") == "rejected"
-                            and info.get("overageDisabledReason") == "org_level_disabled"
-                            and info.get("limitScope") is None)
-    params = parsed.get("error_params")
-    allowed_info = {"status", "resetsAt", "rateLimitType", "overageStatus",
-                    "overageDisabledReason", "isUsingOverage", "limitScope"}
-    if (parsed.get("error_kind") != "usage_limit_reached"
-            or not isinstance(params, dict) or set(params) != {"rate_limit_info"}
-            or not isinstance(info, dict) or set(info) - allowed_info
-            or not parsed.get("rate_limit_events_safe", False)
-            or not all(error in {"rate_limit", "usage_limit_reached"}
-                       for error in parsed.get("error_details", []))
-            or ("resetsAt" in info and not nonnegative_finite(info["resetsAt"]))
-            or info.get("status") != "rejected"
-            or info.get("isUsingOverage") is not False
-            or not isinstance(info.get("rateLimitType"), str)
-            or info["rateLimitType"] not in {"five_hour", "seven_day"}
-            or not (plain_limit or disabled_extra_usage)):
-        return None
-    return "fable_request_usage_limit"
