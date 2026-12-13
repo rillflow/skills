@@ -234,16 +234,15 @@ def capture(command, *, cwd, prompt_file, output_dir, timeout, env=None):
         (output / "result.txt").write_text(final_result["result"])
     return result
 
-def capture_policy(command, *, cwd, prompt_file, output_dir, timeout, primary_model):
-    """新規callerのpre-tool上限だけに共通モデル方針を適用する。"""
+def capture_policy(command, *, cwd, prompt_file, output_dir, timeout):
+    """単一呼出の公開イベントと終了状態を回収する。"""
     from types import SimpleNamespace
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     started = time.time()
     args = SimpleNamespace(command=list(command), cwd=str(cwd), stdin=str(prompt_file),
                            stdout=str(output / "policy.raw.json"), stderr=str(output / "stderr.log"),
-                           timeout=timeout, primary_model=primary_model,
-                           fallback_model="claude-opus-5-5", fallback_before_tools_only=True)
+                           timeout=timeout)
     cancelled = None
     def cancel(signum, _frame):
         nonlocal cancelled
@@ -287,7 +286,7 @@ def capture_policy(command, *, cwd, prompt_file, output_dir, timeout, primary_mo
               "cleanup_complete": state.get("group_cleanup_complete"),
               "process_reaped": state.get("process_reaped"), "process_id": state.get("pid"),
               "owned_group_id": state.get("pgid"), "started_at": started, "ended_at": time.time(),
-              "result": final_result, "policy_result": state,
+              "result": final_result, "policy_result": state, "captured_attempts": sources,
               "event_capture_mode": "public events extracted from each completed attempt raw file"}
     (output / "capture.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     if final_result and isinstance(final_result.get("result"), str):

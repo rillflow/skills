@@ -12,25 +12,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 SCRIPT = Path(__file__).parents[1] / "skills" / "cross-check" / "scripts" / "ask.sh"
-OPTIONS = ("--prompt-file", "--out-dir", "--cwd", "--timeout", "--model", "--effort")
+OPTIONS = ("--prompt-file", "--out-dir", "--cwd", "--timeout", "--model", "--effort", "--codex-record")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/cross-check/scripts'))
 SPEC = importlib.util.spec_from_file_location("run_cli", SCRIPT.parent / "run_cli.py")
 run_cli = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
 SPEC.loader.exec_module(run_cli)
 
-
-class AskModelListTest(unittest.TestCase):
-    def test_fable_models_in_ask_sh_match_claude_events(self):
-        import re
-        from claude_events import DEFAULT_OPUS, FABLE_MODELS
-        text = SCRIPT.read_text(encoding="utf-8")
-        case = re.search(r'^\s*(claude-fable[^)]*)\) POLICY_ARGS=\(.*--fallback-model (\S+)\)', text, re.M)
-        self.assertIsNotNone(case)
-        self.assertEqual(frozenset(case.group(1).split("|")), FABLE_MODELS)
-        self.assertEqual(case.group(2), DEFAULT_OPUS)
-        # モデルの省略時に既定のモデルIDを補わない。
-        self.assertIsNone(re.search(r'\|\| MODEL=', text))
 
 
 class AskTest(unittest.TestCase):

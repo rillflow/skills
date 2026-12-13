@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cross-check: 相手のモデルのCLIを非対話で1回呼び、応答・stderr・metaを残す。
-# 使い方: ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--timeout <秒>] [--model <id>] [--effort <low|medium|high|xhigh>]
+# 使い方: ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--timeout <秒>] [--model <id>] [--effort <low|medium|high|xhigh>] [--codex-record <F>]
 # 終了コード: 0 成功 / 124 時間切れ / 2 使い方の誤り(CROSS_CHECK_HOOK_REPLYの不正を含む) / 3 応答本文なし / 4 モデル未確認 / 5 モデル不一致(拒否・代替) / 6 応答復元不可 / それ以外はCLIの終了コード(成果物エラー・状態JSON不正・終了処理の失敗では0の場合も1)。優先順はreferences/scripts.mdの終了コードの項を参照
 set -u
 
@@ -14,10 +14,10 @@ require_value() {
 SIDE="$1"; shift
 case "$SIDE" in codex|claude) ;; *) usage ;; esac
 
-PROMPT_FILE=""; OUT_DIR=""; CWD="$PWD"; TIMEOUT=600; MODEL=""; EFFORT="medium"
+PROMPT_FILE=""; OUT_DIR=""; CWD="$PWD"; TIMEOUT=600; MODEL=""; EFFORT="medium"; CODEX_RECORD=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --prompt-file|--out-dir|--cwd|--timeout|--model|--effort) require_value "$@" ;;
+    --prompt-file|--out-dir|--cwd|--timeout|--model|--effort|--codex-record) require_value "$@" ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
   case "$1" in
@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
     --timeout) TIMEOUT="${2:-}"; shift 2 ;;
     --model) MODEL="${2:-}"; shift 2 ;;
     --effort) EFFORT="${2:-}"; shift 2 ;;
+    --codex-record) CODEX_RECORD="${2:-}"; shift 2 ;;
   esac
 done
 [ -n "$PROMPT_FILE" ] && [ -f "$PROMPT_FILE" ] || { echo "prompt file not found: $PROMPT_FILE" >&2; exit 2; }
@@ -46,9 +47,7 @@ REQUESTED_MODEL="$MODEL"
 START_EPOCH=$(date +%s); START_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # プロンプトはファイルのリダイレクトでstdinに渡し、EOFを保証する。
-# モデルの省略時は両側ともCLIの既定モデルを使う。ClaudeでFableを明示した場合だけ、
-# 使用上限またはモデル別credits要求の構造化エラーでOpusへ一度切り替える。
-POLICY_ARGS=()
+# モデルは明示値またはCLI既定値を使い、自動で切り替えない。
 if [ "$SIDE" = codex ]; then
   MODEL_ARGS=()
   [ -n "$MODEL" ] && MODEL_ARGS=(-c "model=\"$MODEL\"")
@@ -58,9 +57,6 @@ if [ "$SIDE" = codex ]; then
 else
   MODEL_ARGS=()
   [ -n "$MODEL" ] && MODEL_ARGS=(--model "$MODEL")
-  case "$MODEL" in
-    claude-fable-5|claude-fable-5-1|claude-fable-5-2) POLICY_ARGS=(--primary-model "$MODEL" --fallback-model claude-opus-5-5) ;;
-  esac
   # 書き込み系ツールを止め、権限モードをdefaultに固定する(-pでは承認要求が拒否される)。
   CLI=(claude -p ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} --effort "$EFFORT" --output-format stream-json --verbose \
       --permission-mode default --disallowedTools Edit Write NotebookEdit)
@@ -68,9 +64,14 @@ else
 fi
 # CROSS_CHECK_HOOK_REPLYが不正な場合はCLIを起動せず、collect_meta.pyがmetaに使い方の誤り(2)を記録する。
 RUNNER_ARGS=()
+RECORD_ARGS=()
+[ -z "$CODEX_RECORD" ] || RECORD_ARGS=(--codex-record "$CODEX_RECORD")
+if [ "$SIDE" != codex ] && [ -n "$CODEX_RECORD" ]; then
+  echo "--codex-record requires codex" >&2; exit 2
+fi
 if HOOK_ERROR="$(python3 "$(dirname "$0")/collect_meta.py" --check-hook-reply 2>&1)"; then
   RUNNER_RESULT="$(python3 "$(dirname "$0")/run_cli.py" --timeout "$TIMEOUT" --cwd "$CWD" \
-    --stdin "$PROMPT_FILE" --stdout "$CLI_OUT" --stderr "$ERR" ${POLICY_ARGS[@]+"${POLICY_ARGS[@]}"} -- "${CLI[@]}" 2>> "$ERR")"
+    --stdin "$PROMPT_FILE" --stdout "$CLI_OUT" --stderr "$ERR" -- "${CLI[@]}" 2>> "$ERR")"
   EXIT=$?
   RUNNER_ARGS=(--runner-result "$RUNNER_RESULT")
 else
@@ -81,6 +82,6 @@ fi
 END_EPOCH=$(date +%s); END_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 python3 "$(dirname "$0")/collect_meta.py" --side "$SIDE" --model "$MODEL" --model-requested "$REQUESTED_MODEL" --effort "$EFFORT" \
-  --exit-code "$EXIT" ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} --timeout "$TIMEOUT" \
+  --exit-code "$EXIT" ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} ${RECORD_ARGS[@]+"${RECORD_ARGS[@]}"} --timeout "$TIMEOUT" \
   --started-at "$START_ISO" --ended-at "$END_ISO" --elapsed $((END_EPOCH - START_EPOCH)) \
   --prompt-file "$PROMPT_FILE" --cwd "$CWD" --out "$OUT" --err "$ERR" --raw "$RAW" --meta "$META"

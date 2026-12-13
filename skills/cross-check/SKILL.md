@@ -85,7 +85,7 @@ ClaudeとCodexが同じ問いを独立に判断し、食い違った主張だけ
 - 合意せずに終わったら、不一致をそのまま報告する。終えるために合意を作らない。
 - 呼び出しの失敗や時間切れは成功として記録しない。理由と試行を台帳に残す。
 - `scripts/ask.sh`の呼び出しを再実行する場合は、環境の実行方針が再試行を認める場合だけ、手順0で決めた呼び出し数と時間の上限内で再試行する。許可がない場合や上限に達した場合は、台帳の冒頭に理由を書いて終える。
-- [references/scripts.md](references/scripts.md)で定めたhelper内のOpusへの切り替えは、この再実行に当たらない。
+- helperは再試行やモデルの切り替えを行わない。
 - 環境の方針による禁止やフックの拒否を、別の実行経路で回避しない。
 - 相手の応答を回収できなければ、その側の独立判断は未取得とし、クロスチェックは未完了と記録する。別の実行担当による検証の合格で代えない。相手を使えないときに同系統のモデルの別の文脈で行ったレビューは「独立レビュー（同系統）」と記録し、完了したクロスチェックに数えない。失敗の原因は`.err`と`.meta.json`で確認できた範囲に限り、ローカルファイルの権限エラーを、根拠なく認証・APIの問題に分類しない。
 - 停止した条件を、再開の条件として使わない。上限に達して終えた検討を、同じ問いですぐに再実行しない。
@@ -116,13 +116,13 @@ ClaudeとCodexが同じ問いを独立に判断し、食い違った主張だけ
 `scripts/ask.sh`は相手のCLIへ一つの問いを渡す。今回読み込んだスキルのディレクトリにある`scripts/ask.sh`を絶対パスで実行する。複数の版がある場合、別の版を指すホーム配下の共通リンクへ置き換えない。以下の相対パスは、このスキルのディレクトリを基準とする。
 
 ```bash
-scripts/ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--timeout <秒、既定600>] [--model <id>] [--effort <low|medium|high|xhigh、既定medium>]
+scripts/ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--timeout <秒、既定600>] [--model <id>] [--effort <low|medium|high|xhigh、既定medium>] [--codex-record <FILE>]
 ```
 
 - `<D>/<side>-<時刻>-<pid>`を接頭辞として`.out`（応答本文）・`.err`（stderr）・`.meta.json`を残す。台帳には`.out`のパスと、metaの`model_observed`・`model_observed_source`・`started_at`・`elapsed_sec`・`status`・`exit_code`を写す。
-- `--model`を省くと、両側ともCLIの既定モデルを使う。
+- `--model`を省くと、両側ともCLIの既定モデルを使う。明示モデルから別モデルへ自動で切り替えない。
+- `--codex-record`は許可された同じ呼出の個別記録を指定する場合だけ使う。未指定なら記録を探索しない。モデルを観測できなければ未確認として終了する。
 - 利用者の指定や実行環境の指針が別の強度を定める作業では、`--effort`を明示する。
 - 出力の後に書き込みの点検を求めるフックが動く環境では、環境変数`CROSS_CHECK_HOOK_REPLY`に点検の定型句を設定する。未設定のまま相手の応答が点検の定型句だけになった場合は、その側の独立判断を未取得とする。
 - 終了コードは、成功0、時間切れ124、使い方の誤り2、応答本文なし3、モデル未確認4、モデル不一致5、応答復元不可6、それ以外はCLIの失敗である。優先順と、CLIの終了コード0を1にする場合は[references/scripts.md](references/scripts.md)にある。
-- Claude側でFableを明示した場合のOpusへの切り替えは、実際のCLI起動ごとに手順0の呼び出し数の上限に数える。
-- 終了処理、切り替えの条件、metaのフィールド、`CROSS_CHECK_HOOK_REPLY`の設定と応答の復元は[references/scripts.md](references/scripts.md)にある。
+- 終了処理、明示記録の条件、metaのフィールド、`CROSS_CHECK_HOOK_REPLY`の設定と応答の復元は[references/scripts.md](references/scripts.md)にある。

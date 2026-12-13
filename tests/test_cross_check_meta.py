@@ -84,7 +84,10 @@ class CollectMetaTest(unittest.TestCase):
             argv.append("--timed-out")
         if hook_reply is not None:
             argv += ["--hook-reply", hook_reply]
-        return collect_meta.parse(argv)
+        args = collect_meta.parse(argv)
+        if side == "codex" and hasattr(self, "record") and "session id:" in err_text:
+            args.codex_record = str(self.record)
+        return args
 
     @staticmethod
     def argv_of(args):
@@ -92,12 +95,14 @@ class CollectMetaTest(unittest.TestCase):
         for key in ("side", "model", "effort", "exit_code", "timeout", "started_at", "ended_at", "elapsed",
                     "prompt_file", "cwd", "out", "err", "raw", "meta", "hook_reply"):
             argv += ["--" + key.replace("_", "-"), str(getattr(args, key))]
+        if args.codex_record:
+            argv += ["--codex-record", args.codex_record]
         return argv + (["--timed-out"] if args.timed_out else [])
 
     def write_rollout(self, messages, model="gpt-test", effort="high", *, phase_schema=False):
         day = self.home / ".codex" / "sessions" / "2026" / "10" / "26"
         day.mkdir(parents=True, exist_ok=True)
-        lines = [{"type": "turn_context", "payload": {"model": model, "effort": effort}}]
+        lines = [{"type": "session_meta", "payload": {"id": SESSION}}, {"type": "turn_context", "payload": {"model": model, "effort": effort}}]
         for message in messages:
             channel, text = message if isinstance(message, tuple) else ("final", message)
             payload = {"type": "message", "role": "assistant",
@@ -107,7 +112,8 @@ class CollectMetaTest(unittest.TestCase):
             else:
                 payload["channel"] = channel
             lines.append({"type": "response_item", "payload": payload})
-        (day / f"rollout-2026-10-26T00-00-00-{SESSION}.jsonl").write_text(
+        self.record = day / f"rollout-2026-10-26T00-00-00-{SESSION}.jsonl"
+        self.record.write_text(
             "\n".join(json.dumps(x, ensure_ascii=False) for x in lines), encoding="utf-8")
 
     def test_codex_reads_model_and_effort_from_rollout(self):
@@ -220,9 +226,9 @@ class CollectMetaTest(unittest.TestCase):
         for channel, phase in (("final", "commentary"), ("analysis", "final_answer")):
             with self.subTest(channel=channel, phase=phase):
                 self.write_rollout([BODY, reply])
-                rollout = Path(collect_meta.codex_rollout(SESSION))
+                rollout = self.record
                 records = [json.loads(line) for line in rollout.read_text(encoding="utf-8").splitlines()]
-                records[1]["payload"].update(channel=channel, phase=phase)
+                records[2]["payload"].update(channel=channel, phase=phase)
                 rollout.write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
                 args = self.args("codex", out_text=reply, err_text=f"session id: {SESSION}\n")
                 meta, code = collect_meta.collect(args)

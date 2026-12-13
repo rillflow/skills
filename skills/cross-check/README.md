@@ -28,6 +28,8 @@ npx skills add rillflow/skills --skill cross-check
 
 呼び出し回数と所要時間の上限は、最初に問いを固定するときに決めます。合意しなかった不一致は、そのまま報告されます。利用者の価値判断が必要な点は、問いとして返します。
 
+記録は自動探索しません。必要な場合だけ`--codex-record <FILE>`で許可された同じ呼出の個別記録を指定します。未観測のモデル・effortは未確認のまま残します。共通更新ではローカル入口・参照・オプションを上書きしません。補足の`docs/local-adaptation.md`はソースリポジトリ内の資料で、実行に必須ではありません。
+
 ## 構成
 
 - [SKILL.md](SKILL.md): 使う場面、役割、手順、上限と停止、報告の形式
@@ -42,7 +44,7 @@ npx skills add rillflow/skills --skill cross-check
 
 | 項目 | 既定 | 変更する場合 |
 |---|---|---|
-| 相手のモデル | 両側ともCLIの既定モデル | `--model`で指定します。Claude側でFableを明示した場合の切り替えは[references/scripts.md](references/scripts.md)を参照してください |
+| 相手のモデル | 両側ともCLIの既定モデル | `--model`で指定します。自動で別モデルへ切り替えません |
 | 点検の返答の復元 | 無効。応答をそのまま採用します | 書き込み後の点検を求めるフックにより、最後の応答が短い点検の返答になる環境では、環境変数`CROSS_CHECK_HOOK_REPLY`に定型句の正規表現を設定します。設定例は表の下にあります。復元の条件は[references/scripts.md](references/scripts.md)を参照してください |
 
 ```bash
