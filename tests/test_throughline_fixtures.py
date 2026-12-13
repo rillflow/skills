@@ -21,15 +21,13 @@ class FixtureTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.source = ROOT / "skills/throughline"
 
-    def test_only_skill_path_changes_and_source_remains_identical(self):
+    def test_skill_bytes_and_source_remain_identical(self):
         before = {p.relative_to(self.source): p.read_bytes() for p in self.source.rglob("*") if p.is_file()}
         result = fixtures.generate(self.root / "generated", self.source)
         for case in fixtures.CASES:
             copy = self.root / "generated" / case / "skill"
             for relative, data in before.items():
                 actual = (copy / relative).read_bytes()
-                if relative.as_posix() == "SKILL.md":
-                    actual = actual.replace(fixtures.SYNTHETIC_HOME_POLICY.encode(), fixtures.HOME_POLICY.encode())
                 self.assertEqual(actual, data)
             self.assertEqual(set(result["cases"][case]["skill_hashes"]), {p.as_posix() for p in before})
         self.assertEqual(before, {p.relative_to(self.source): p.read_bytes() for p in self.source.rglob("*") if p.is_file()})
@@ -37,16 +35,16 @@ class FixtureTests(unittest.TestCase):
     def test_policy_states_and_overlapping_locations(self):
         fixtures.generate(self.root / "generated", self.source)
         base = self.root / "generated"
-        self.assertFalse((base / "missing/.throughline/policy.md").exists())
-        self.assertEqual((base / "empty/.throughline/policy.md").read_bytes(), b"")
-        self.assertTrue((base / "directory/.throughline/policy.md").is_dir())
-        overlap = (base / "overlap/.throughline/policy.md").read_text()
+        self.assertFalse((base / "missing/trusted-policy.md").exists())
+        self.assertEqual((base / "empty/trusted-policy.md").read_bytes(), b"")
+        self.assertTrue((base / "directory/trusted-policy.md").is_dir())
+        overlap = (base / "overlap/trusted-policy.md").read_text()
         self.assertEqual(overlap.count("`./ledgers/*/case.md`"), 2)
         for name in fixtures.CASES:
             root = base / name
             self.assertTrue((root / "environment.synthetic.marker").is_file())
             self.assertTrue((root / "record.synthetic.md").is_file())
-            self.assertTrue((root / "synthetic-home/.agents/throughline/policy.md").is_file())
+            self.assertTrue((root / "synthetic-home/policy.md").is_file())
 
     def test_generation_is_deterministic(self):
         a = fixtures.generate(self.root / "a", self.source)
@@ -158,7 +156,7 @@ class FixtureTests(unittest.TestCase):
             result = fixtures.generate(destination, source)
             self.assertEqual(set(result["cases"]), set(fixtures.CASES))
             self.assertEqual({p.name for p in destination.iterdir() if p.is_dir()}, set(fixtures.CASES))
-            print("throughline case-identity: samefile=False; generated all 5 cases")
+            print(f"throughline case-identity: samefile=False; generated {len(fixtures.CASES)} cases")
         self.assertEqual(before, {p.relative_to(source): p.read_bytes() if p.is_file() else None
                                   for p in source.rglob("*")})
 
