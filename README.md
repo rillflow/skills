@@ -11,6 +11,7 @@
 - [prior-work-check](skills/prior-work-check/README.md): 既存成果・正本・担当を確認し、重複調査と実装を避けます。
 - [second-order](skills/second-order/README.md): 指摘の原因・依存・副作用を確認し、変更と独立検証をまとめます。
 - [chrome-curate](skills/chrome-curate/README.md): 許可された利用履歴と現在の仕事から、ブックマークとタブを整理します。
+- [ja-polish](skills/ja-polish/README.md): 日本語の文面を、内容と構成を変えずに表現だけ整えて完成文を返します。頼まれたときだけ構成も整えます。
 
 ## インストール
 
