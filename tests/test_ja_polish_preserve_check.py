@@ -84,9 +84,15 @@ class PreserveCheckTest(unittest.TestCase):
         result = preserve_check.check("設定を変更してはならない。", "設定を変更しなければならない。")
         self.assertIn("禁止の語の消失", kinds(result, "警告"))
 
-    def test_date_separator_change_keeps_numbers(self):
-        result = preserve_check.check("期限は2026-12-24です。", "期限は2026/12/24です。")
-        self.assertEqual(result["失敗"], [])
+    def test_separator_change_keeps_numbers(self):
+        for before, after in [("期限は2026-12-24です。", "期限は2026/12/24です。"),
+                              ("2,3日中に返信します。", "2、3日中に返信します。")]:
+            self.assertEqual(preserve_check.check(before, after)["失敗"], [], before)
+
+    def test_one_of_two_obligations_lost_warns(self):
+        result = preserve_check.check("再起動する必要があるので、作業前に連絡してください。",
+                                      "再起動するので、作業前に連絡してください。")
+        self.assertEqual(kinds(result, "警告"), ["義務の語の消失"])
 
     def test_fixes_the_skill_asks_for_pass(self):
         cases = [("失敗するかもしれない可能性があります。", "失敗する可能性があります。"),

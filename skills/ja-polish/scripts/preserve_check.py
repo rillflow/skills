@@ -13,10 +13,10 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'*+,;=%]+")
+URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#@!$&'*+,;=%]+")
 CODE = re.compile(r"```.*?```|~~~.*?~~~|(`+)[^\n]+?\1(?!`)", re.S)
-IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[./:-][A-Za-z0-9_]+)*")
-NUMBER = re.compile(r"(?<!\d)-?\d+(?:[.,]\d+)*")
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[./-][A-Za-z0-9_]+)*")
+NUMBER = re.compile(r"(?<!\d)-?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)*")
 GROUPED = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 SENTENCE = re.compile(r"[^。！？!?\n]+[。！？!?]?")
 MATCH_RATIO = 0.5
@@ -59,13 +59,13 @@ def sentences(text: str) -> list:
 
 
 def classes(sentence: str) -> dict:
-    """文にある義務・禁止・推量・条件の語の有無と、否定の語の数を返す。"""
-    duty, ban = bool(DUTY.search(sentence)), bool(BAN.search(sentence))
+    """文にある推量の語の有無と、義務・禁止・否定・条件の語の数を返す。"""
+    duty, ban = len(DUTY.findall(sentence)), len(BAN.findall(sentence))
     rest = DUTY_FORM.sub("", sentence)
     guess = bool(GUESS.search(rest))
     rest = NOT_NEGATIVE.sub("", GUESS_FORM.sub("", rest))
-    return {"推量": int(guess), "義務": int(duty), "禁止": int(ban),
-            "否定": len(NEGATIVE.findall(rest)), "条件": int(bool(CONDITION.search(rest)))}
+    return {"推量": int(guess), "義務": duty, "禁止": ban,
+            "否定": len(NEGATIVE.findall(rest)), "条件": len(CONDITION.findall(rest))}
 
 
 def pair(before: list, after: list) -> list:
