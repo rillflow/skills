@@ -35,7 +35,8 @@ class PreserveCheckTest(unittest.TestCase):
 
     def test_number_after_unit_change_fails(self):
         for before, after in [("期限は12月24日です。", "期限は12月25日です。"),
-                              ("再送は1日3回です。", "再送は1日5回です。")]:
+                              ("再送は1日3回です。", "再送は1日5回です。"),
+                              ("4月は-5%でした。", "4月は5%でした。")]:
             self.assertEqual(kinds(preserve_check.check(before, after), "失敗"),
                              ["数値の消失", "数値の追加"], before)
 
@@ -96,7 +97,8 @@ class PreserveCheckTest(unittest.TestCase):
     def test_separator_change_keeps_numbers(self):
         for before, after in [("期限は2026-12-24です。", "期限は2026/12/24です。"),
                               ("2,3日中に返信します。", "2、3日中に返信します。"),
-                              ("作業は10時-12時に行います。", "作業は10時から12時に行います。")]:
+                              ("作業は10時-12時に行います。", "作業は10時から12時に行います。"),
+                              ("GPT-4とGPT-5を比較しました。", "GPT-4およびGPT-5を比較しました。")]:
             self.assertEqual(preserve_check.check(before, after)["失敗"], [], before)
 
     def test_one_of_two_obligations_lost_warns(self):
