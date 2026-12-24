@@ -43,6 +43,8 @@ class PreserveCheckTest(unittest.TestCase):
     def test_changed_code_and_decimal_fail(self):
         result = preserve_check.check("`a=1` を設定します。", "`a=2` を設定します。")
         self.assertEqual(kinds(result, "失敗"), ["コードの消失", "コードの追加"])
+        result = preserve_check.check("設定例\n```\na=1\nb=2\n```\n", "設定例\n```\na=1\nb=3\n```\n")
+        self.assertEqual(kinds(result, "失敗"), ["コードの消失", "コードの追加"])
         result = preserve_check.check("倍率は1.5です。", "倍率は15です。")
         self.assertEqual(kinds(result, "失敗"), ["数値の消失", "数値の追加"])
 
