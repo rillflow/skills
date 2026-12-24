@@ -40,6 +40,12 @@ class PreserveCheckTest(unittest.TestCase):
             self.assertEqual(kinds(preserve_check.check(before, after), "失敗"),
                              ["数値の消失", "数値の追加"], before)
 
+    def test_changed_code_and_decimal_fail(self):
+        result = preserve_check.check("`a=1` を設定します。", "`a=2` を設定します。")
+        self.assertEqual(kinds(result, "失敗"), ["コードの消失", "コードの追加"])
+        result = preserve_check.check("倍率は1.5です。", "倍率は15です。")
+        self.assertEqual(kinds(result, "失敗"), ["数値の消失", "数値の追加"])
+
     def test_fullwidth_number_is_same_number(self):
         result = preserve_check.check("上限は３０件です。", "上限は30件です。")
         self.assertEqual(result["失敗"], [])
@@ -66,7 +72,10 @@ class PreserveCheckTest(unittest.TestCase):
         for before, after in [("期限は2026-12-24です。", "期限は2026/12/24です。"),
                               ("2,3日中に返信します。", "2、3日中に返信します。"),
                               ("作業は10時-12時に行います。", "作業は10時から12時に行います。"),
-                              ("GPT-4とGPT-5を比較しました。", "GPT-4およびGPT-5を比較しました。")]:
+                              ("GPT-4とGPT-5を比較しました。", "GPT-4およびGPT-5を比較しました。"),
+                              ("費用は1,000円です。", "費用は1000円です。"),
+                              ("差は\u22125%です。", "差は-5%です。"),
+                              ("①②を確認します。", "①と②を確認します。")]:
             self.assertEqual(preserve_check.check(before, after)["失敗"], [], before)
 
     def test_meaning_change_without_tokens_is_not_reported(self):
