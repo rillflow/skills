@@ -22,12 +22,12 @@ SENTENCE = re.compile(r"[^。！？!?\n]+[。！？!?]?")
 MATCH_RATIO = 0.5
 
 DUTY = re.compile(r"べき|(?:なければ|なくては|ねば)(?:なら|なり)|(?:なければ|なくては|ないと)いけ|必要があ|必須|ください")
-BAN = re.compile(r"ては(?:なら|なり|いけ)|禁止")
+BAN = re.compile(r"(?<!なく)ては(?:なら|なり|いけ)|禁止")
 DUTY_FORM = re.compile(r"(?:なければ|なくては|ないと|ねば|ては)(?:なら|なり|いけ)(?:ない|ません|ず|ぬ)?")
 GUESS = re.compile(r"かもしれ|だろう|でしょう|と思|と考え|可能性|おそれ|見込み|よう(?:だ|です|である|に思|に見え)"
                    r"|らしい|はず|みたい|(?:では|じゃ)ない(?:か|でしょうか)|とみられ")
 GUESS_FORM = re.compile(r"かもしれ(?:ない|ません)|(?:では|じゃ)ない(?:か|でしょうか)")
-NOT_NEGATIVE = re.compile(r"少な[いくか]|危な|もたら|になら(?!ない|ず)|必ず|まず")
+NOT_NEGATIVE = re.compile(r"少な[いくか]|危な|もたら|になら(?!ない|ず)|必ず|(?<![\u4e00-\u9fff])まず")
 NEGATIVE = re.compile(r"ない|なかっ|なく|なけれ|ません|せず|ずに|ず、|ぬ。|不可|なし")
 CONDITION = re.compile(r"場合|とき|時は|なら|れば|限り|たら|以外")
 
@@ -43,7 +43,7 @@ def tokens(text: str) -> Counter:
         found[("コード", match.group(0))] += 1
     rest = normalize(CODE.sub(" ", text))
     for value in URL.findall(rest):
-        found[("URL", value.rstrip(".,;:!?"))] += 1
+        found[("URL", value.rstrip(".,;:!?*"))] += 1
     rest = URL.sub(" ", rest)
     for value in IDENT.findall(rest):
         found[("識別子", value)] += 1

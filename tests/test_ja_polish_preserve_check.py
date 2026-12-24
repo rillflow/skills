@@ -71,6 +71,7 @@ class PreserveCheckTest(unittest.TestCase):
         cases = [("失敗しなかった。", "失敗した。", "否定の語の消失"),
                  ("失敗しないかもしれない。", "失敗するかもしれない。", "否定の語の消失"),
                  ("件数は少ないが、削除しない。", "件数は少ないが、削除する。", "否定の語の消失"),
+                 ("削除済みを含まず、上限は30件です。", "削除済みを含み、上限は30件です。", "否定の語の消失"),
                  ("動作します。", "動作しません。", "否定の語の追加")]
         for before, after, kind in cases:
             self.assertEqual(kinds(preserve_check.check(before, after), "警告"), [kind], before)
