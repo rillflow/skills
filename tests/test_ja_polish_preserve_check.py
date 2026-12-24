@@ -72,6 +72,8 @@ class PreserveCheckTest(unittest.TestCase):
                  ("失敗しないかもしれない。", "失敗するかもしれない。", "否定の語の消失"),
                  ("件数は少ないが、削除しない。", "件数は少ないが、削除する。", "否定の語の消失"),
                  ("削除済みを含まず、上限は30件です。", "削除済みを含み、上限は30件です。", "否定の語の消失"),
+                 ("原因は設定ではないから、データの不整合だと考えています。",
+                  "原因は設定だから、データの不整合だと考えています。", "否定の語の消失"),
                  ("動作します。", "動作しません。", "否定の語の追加")]
         for before, after, kind in cases:
             self.assertEqual(kinds(preserve_check.check(before, after), "警告"), [kind], before)
@@ -86,7 +88,8 @@ class PreserveCheckTest(unittest.TestCase):
 
     def test_separator_change_keeps_numbers(self):
         for before, after in [("期限は2026-12-24です。", "期限は2026/12/24です。"),
-                              ("2,3日中に返信します。", "2、3日中に返信します。")]:
+                              ("2,3日中に返信します。", "2、3日中に返信します。"),
+                              ("作業は10時-12時に行います。", "作業は10時から12時に行います。")]:
             self.assertEqual(preserve_check.check(before, after)["失敗"], [], before)
 
     def test_one_of_two_obligations_lost_warns(self):
