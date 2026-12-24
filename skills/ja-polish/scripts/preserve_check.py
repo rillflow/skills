@@ -13,27 +13,39 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#@!$&'*+,;=%]+")
+URL = re.compile(r"https?://(?:(?!https?://)[A-Za-z0-9\-._~:/?#@!$&'*+,;=%])+")
 CODE = re.compile(r"```.*?```|~~~.*?~~~|(`+)[^\n]+?\1(?!`)", re.S)
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[./-][A-Za-z0-9_]+)*")
-NUMBER = re.compile(r"(?<![\d時分秒年月日度人件個回%])-?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)*")
+NUMBER = re.compile(r"(?:(?<![\d時分秒年月日度人件個回%])-)?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)*")
 GROUPED = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+CIRCLED = re.compile(r"[\u2460-\u2473]")
+UNIT_RANGE = re.compile(r"(?<=\d)([^\W\d_]{1,4})-(?=\d)")
+NAME_RANGE = re.compile(r"(?<![A-Za-z0-9_./-])([A-Za-z]+)(\d+)-(?=\1\d+(?![A-Za-z0-9_./-]))")
+DOT_DATE = re.compile(r"(?<![A-Za-z0-9_.])(\d{4})\.(\d{1,2})\.(\d{1,2})(?![\d.])")
 SENTENCE = re.compile(r"[^。！？!?\n]+[。！？!?]?")
 MATCH_RATIO = 0.5
 
-DUTY = re.compile(r"べき|(?:なければ|なくては|ないと|ねば)(?:なら|なり|いけ)|必要があ|必須|ください")
+NOT_GUESS = r"(?:では|じゃ)ない(?:か(?!ら|も|ぎり|、(?!と))|でしょうか)"
+DUTY = re.compile(r"べき(?![等乗るれり])|(?:なければ|なくては|ないと|ねば)(?:なら|なり|いけ)|必要があ|必須|ください")
 BAN = re.compile(r"(?<!なく)ては(?:なら|なり|いけ)|禁止")
 DUTY_FORM = re.compile(r"(?:なければ|なくては|ないと|ねば|ては)(?:なら|なり|いけ)(?:ない|ません|ず|ぬ)?")
-GUESS = re.compile(r"かもしれ|だろう|でしょう|と思|と考え|可能性|おそれ(?!い)|見込み|よう(?:だ|です|である|に思|に見え)"
-                   r"|(?<!ば)らしい|はず|(?<![てで])みたい|(?:では|じゃ)ない(?:か(?!ら)|でしょうか)|とみられ")
-GUESS_FORM = re.compile(r"かもしれ(?:ない|ません)|(?:では|じゃ)ない(?:か(?!ら)|でしょうか)")
-NOT_NEGATIVE = re.compile(r"少な[いくか]|危な|もたら|になら(?!ない|ず)|必ず|(?<![\u4e00-\u9fff])まず")
+GUESS = re.compile(
+    r"かもしれ|だろう|でしょう|と思(?!想|い込)|(?<!もっ)と考え(?!方)|(?<!実現)(?<!利用)(?<!追跡)可能性"
+    r"|おそれ(?![い入])|見込み(?!客|顧客)|(?<!どの)よう(?:だ|です|である|に思|に見え)"
+    r"|(?<!ば)(?<!もっとも)(?<!めず)(?<!日本語)らしい|(?<=日本語)らしい(?![\u4e00-\u9fff])"
+    r"|はず(?![すしさせそれみむっ]|いぶん|かし)|(?<![てで込進読試頼組休積挟望踏編包])みたい|" + NOT_GUESS + r"|とみられ")
+GUESS_FORM = re.compile(r"かもしれ(?:ない|ません)|" + NOT_GUESS)
+NOT_NEGATIVE = re.compile(
+    r"(?<!減)少な[いくか]|危な|もたら|必ず|(?<![\u4e00-\u9fffこさ])まず|[行損]ない|おこない|ともない(?=ま)"
+    r"|なし(?=ま[すしせ]|て|た)|と[はも]?[み見]なし(?=、)|なら(?=な[いかくけ]|ず|びに|れ[るたてま])"
+    r"|[当あ]たら(?=な|ず)|限り(?=ませ)|(?:できる|可能な)限り|(?<=日)時は|ときどき")
 NEGATIVE = re.compile(r"ない|なかっ|なく|なけれ|ません|せず|ずに|ず、|ぬ。|不可|なし")
 CONDITION = re.compile(r"場合|とき|時は|なら|れば|限り|たら|以外")
 
 
 def normalize(text: str) -> str:
-    return unicodedata.normalize("NFKC", text).replace("\u2212", "-")
+    text = unicodedata.normalize("NFKC", CIRCLED.sub(r" \g<0> ", text)).replace("\u2212", "-")
+    return DOT_DATE.sub(r"\1/\2/\3", text)
 
 
 def tokens(text: str) -> Counter:
@@ -42,8 +54,9 @@ def tokens(text: str) -> Counter:
     for match in CODE.finditer(text):
         found[("コード", match.group(0))] += 1
     rest = normalize(CODE.sub(" ", text))
+    rest = NAME_RANGE.sub(r"\1\2 ", UNIT_RANGE.sub(r"\1 ", rest))
     for value in URL.findall(rest):
-        found[("URL", value.rstrip(".,;:!?*"))] += 1
+        found[("URL", value.rstrip(".,;:!?*'"))] += 1
     rest = URL.sub(" ", rest)
     for value in IDENT.findall(rest):
         found[("識別子", value)] += 1

@@ -33,6 +33,12 @@ class PreserveCheckTest(unittest.TestCase):
         result = preserve_check.check("上限は30件です。", "上限は300件です。")
         self.assertEqual(kinds(result, "失敗"), ["数値の消失", "数値の追加"])
 
+    def test_number_after_unit_change_fails(self):
+        for before, after in [("期限は12月24日です。", "期限は12月25日です。"),
+                              ("再送は1日3回です。", "再送は1日5回です。")]:
+            self.assertEqual(kinds(preserve_check.check(before, after), "失敗"),
+                             ["数値の消失", "数値の追加"], before)
+
     def test_fullwidth_number_is_same_number(self):
         result = preserve_check.check("上限は３０件です。", "上限は30件です。")
         self.assertEqual(result["失敗"], [])
@@ -74,6 +80,7 @@ class PreserveCheckTest(unittest.TestCase):
                  ("削除済みを含まず、上限は30件です。", "削除済みを含み、上限は30件です。", "否定の語の消失"),
                  ("原因は設定ではないから、データの不整合だと考えています。",
                   "原因は設定だから、データの不整合だと考えています。", "否定の語の消失"),
+                 ("この変更は性能を損なわない。", "この変更は性能を損ないます。", "否定の語の消失"),
                  ("動作します。", "動作しません。", "否定の語の追加")]
         for before, after, kind in cases:
             self.assertEqual(kinds(preserve_check.check(before, after), "警告"), [kind], before)
