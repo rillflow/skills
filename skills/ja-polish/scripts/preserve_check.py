@@ -1,52 +1,56 @@
 #!/usr/bin/env python3
-"""清書の前後を比べ、写すべき語の消失・追加と、推量・義務・否定・条件の語の消失を報告する。
+"""清書の前後を比べ、写すべき語の消失・追加と、推量・義務・禁止・否定・条件の語の消失・追加を報告する。
 
-終了コードは、問題なし0、警告だけ1、失敗あり2、入力を読めない3である。
+終了コードは、問題なし0、警告だけ1、失敗あり2、引数か入力を読めない3である。
 """
 from __future__ import annotations
 
 import argparse
 import difflib
-import json
 import re
 import sys
 import unicodedata
 from collections import Counter
 from pathlib import Path
 
-URL = re.compile(r"https?://[^\s<>\"'）)」』】]+")
-CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
-NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'*+,;=%]+")
+CODE = re.compile(r"```.*?```|~~~.*?~~~|(`+)[^\n]+?\1(?!`)", re.S)
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[./:-][A-Za-z0-9_]+)*")
+NUMBER = re.compile(r"(?<!\d)-?\d+(?:[.,]\d+)*")
+GROUPED = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 SENTENCE = re.compile(r"[^。！？!?\n]+[。！？!?]?")
 MATCH_RATIO = 0.5
 
-MODALITY = {
-    "推量": ("かもしれ", "だろう", "でしょう", "と思", "と考え", "可能性", "おそれ", "見込み",
-           "よう", "らしい", "はず", "みたい", "かな", "ではないか", "とみられ"),
-    "義務": ("べき", "なければなら", "なくてはなら", "必要があ", "必須", "てはなら", "禁止",
-           "ください", "こと。"),
-    "否定": ("ない", "ません", "ぬ。", "せず", "不可", "なし"),
-    "条件": ("場合", "とき", "時は", "なら", "れば", "限り", "たら", "以外"),
-}
+DUTY = re.compile(r"べき|(?:なければ|なくては|ねば)(?:なら|なり)|(?:なければ|なくては|ないと)いけ|必要があ|必須|ください")
+BAN = re.compile(r"ては(?:なら|なり|いけ)|禁止")
+DUTY_FORM = re.compile(r"(?:なければ|なくては|ないと|ねば|ては)(?:なら|なり|いけ)(?:ない|ません|ず|ぬ)?")
+GUESS = re.compile(r"かもしれ|だろう|でしょう|と思|と考え|可能性|おそれ|見込み|よう(?:だ|です|である|に思|に見え)"
+                   r"|らしい|はず|みたい|(?:では|じゃ)ない(?:か|でしょうか)|とみられ")
+GUESS_FORM = re.compile(r"かもしれ(?:ない|ません)|(?:では|じゃ)ない(?:か|でしょうか)")
+NOT_NEGATIVE = re.compile(r"少な[いくか]|危な|もたら|になら(?!ない|ず)|必ず|まず")
+NEGATIVE = re.compile(r"ない|なかっ|なく|なけれ|ません|せず|ずに|ず、|ぬ。|不可|なし")
+CONDITION = re.compile(r"場合|とき|時は|なら|れば|限り|たら|以外")
 
 
 def normalize(text: str) -> str:
-    return unicodedata.normalize("NFKC", text)
+    return unicodedata.normalize("NFKC", text).replace("\u2212", "-")
 
 
 def tokens(text: str) -> Counter:
+    """コードは原文の字のまま、ほかは全角と半角の違いをそろえて数える。"""
     found: Counter = Counter()
-    rest = text
-    for kind, pattern in (("コード", CODE), ("URL", URL)):
-        for value in pattern.findall(rest):
-            found[(kind, value)] += 1
-        rest = pattern.sub(" ", rest)
-    for value in NUMBER.findall(rest):
+    for match in CODE.finditer(text):
+        found[("コード", match.group(0))] += 1
+    rest = normalize(CODE.sub(" ", text))
+    for value in URL.findall(rest):
+        found[("URL", value.rstrip(".,;:!?"))] += 1
+    rest = URL.sub(" ", rest)
+    for value in IDENT.findall(rest):
+        found[("識別子", value)] += 1
+    for value in NUMBER.findall(IDENT.sub(" ", rest)):
+        if GROUPED.fullmatch(value):
+            value = value.replace(",", "")
         found[("数値", value)] += 1
-    for value in IDENT.findall(NUMBER.sub(" ", rest)):
-        if len(value) >= 2:
-            found[("識別子", value)] += 1
     return found
 
 
@@ -54,25 +58,43 @@ def sentences(text: str) -> list:
     return [s.strip() for s in SENTENCE.findall(text) if s.strip()]
 
 
-def classes(sentence: str) -> set:
-    return {name for name, words in MODALITY.items() if any(w in sentence for w in words)}
+def classes(sentence: str) -> dict:
+    """文にある義務・禁止・推量・条件の語の有無と、否定の語の数を返す。"""
+    duty, ban = bool(DUTY.search(sentence)), bool(BAN.search(sentence))
+    rest = DUTY_FORM.sub("", sentence)
+    guess = bool(GUESS.search(rest))
+    rest = NOT_NEGATIVE.sub("", GUESS_FORM.sub("", rest))
+    return {"推量": int(guess), "義務": int(duty), "禁止": int(ban),
+            "否定": len(NEGATIVE.findall(rest)), "条件": int(bool(CONDITION.search(rest)))}
 
 
 def pair(before: list, after: list) -> list:
-    """原文の文ごとに、最も近い完成文の文を返す。近い文がなければNone。"""
-    result = []
-    for source in before:
+    """原文の文ごとに、最も近い完成文の文を返す。近い文がなければNone。
+
+    完成文の文は一度だけ使う。同じ文どうしを先に組にし、残りを原文の順に組にする。
+    """
+    free = list(range(len(after)))
+    chosen = {}
+    for index, source in enumerate(before):
+        same = next((i for i in free if after[i] == source), None)
+        if same is not None:
+            chosen[index] = same
+            free.remove(same)
+    for index, source in enumerate(before):
+        if index in chosen:
+            continue
         best, score = None, 0.0
-        for target in after:
-            ratio = difflib.SequenceMatcher(None, source, target).ratio()
+        for i in free:
+            ratio = difflib.SequenceMatcher(None, source, after[i]).ratio()
             if ratio > score:
-                best, score = target, ratio
-        result.append((source, best if score >= MATCH_RATIO else None))
-    return result
+                best, score = i, ratio
+        if best is not None and score >= MATCH_RATIO:
+            chosen[index] = best
+            free.remove(best)
+    return [(source, after[chosen[i]] if i in chosen else None) for i, source in enumerate(before)]
 
 
 def check(before: str, after: str) -> dict:
-    before, after = normalize(before), normalize(after)
     failures, warnings = [], []
     old, new = tokens(before), tokens(after)
     for (kind, value), count in sorted(old.items()):
@@ -84,21 +106,33 @@ def check(before: str, after: str) -> dict:
     for (kind, value), count in sorted(new.items()):
         if old[(kind, value)] == 0:
             failures.append({"種類": kind + "の追加", "語": value})
+    before, after = normalize(CODE.sub(" ", before)), normalize(CODE.sub(" ", after))
     for source, target in pair(sentences(before), sentences(after)):
         if target is None:
             warnings.append({"種類": "対応する文なし", "原文の文": source})
             continue
-        lost = classes(source) - classes(target)
-        for name in sorted(lost):
-            warnings.append({"種類": name + "の語の消失", "原文の文": source, "完成文の文": target})
+        was, now = classes(source), classes(target)
+        for name in sorted(was):
+            if now[name] < was[name]:
+                change = "の語の消失"
+            elif now[name] > was[name]:
+                change = "の語の追加"
+            else:
+                continue
+            warnings.append({"種類": name + change, "原文の文": source, "完成文の文": target})
     return {"失敗": failures, "警告": warnings}
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(3, f"引数を読めません: {message}\n")
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = Parser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True, help="原文のファイル")
     parser.add_argument("--after", type=Path, required=True, help="完成文のファイル")
-    parser.add_argument("--json", action="store_true", help="結果をJSONで出力する")
     args = parser.parse_args(argv)
     try:
         before = args.before.read_text(encoding="utf-8")
@@ -107,14 +141,13 @@ def main(argv=None) -> int:
         print(f"入力を読めません: {exc}", file=sys.stderr)
         return 3
     result = check(before, after)
-    if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-    else:
-        for level in ("失敗", "警告"):
-            for item in result[level]:
-                detail = "、".join(f"{k}={v}" for k, v in item.items() if k != "種類")
-                print(f"{level}: {item['種類']}（{detail}）")
-        print(f"失敗{len(result['失敗'])}件、警告{len(result['警告'])}件")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    for level in ("失敗", "警告"):
+        for item in result[level]:
+            detail = "、".join(f"{k}={v}" for k, v in item.items() if k != "種類")
+            print(f"{level}: {item['種類']}（{detail}）")
+    print(f"失敗{len(result['失敗'])}件、警告{len(result['警告'])}件")
     return 2 if result["失敗"] else (1 if result["警告"] else 0)
 
 

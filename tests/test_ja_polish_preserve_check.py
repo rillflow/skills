@@ -59,6 +59,41 @@ class PreserveCheckTest(unittest.TestCase):
         self.assertIn("義務の語の消失", found)
         self.assertNotIn("条件の語の消失", found)
 
+    def test_url_followed_by_japanese_is_same_url(self):
+        result = preserve_check.check("詳細はhttps://example.com/a。", "詳細はhttps://example.com/aです。")
+        self.assertEqual(result, {"失敗": [], "警告": []})
+
+    def test_one_letter_identifier_change_fails(self):
+        result = preserve_check.check("A案を採用します。", "B案を採用します。")
+        self.assertEqual(kinds(result, "失敗"), ["識別子の消失", "識別子の追加"])
+
+    def test_negation_change_warns(self):
+        cases = [("失敗しなかった。", "失敗した。", "否定の語の消失"),
+                 ("失敗しないかもしれない。", "失敗するかもしれない。", "否定の語の消失"),
+                 ("件数は少ないが、削除しない。", "件数は少ないが、削除する。", "否定の語の消失"),
+                 ("動作します。", "動作しません。", "否定の語の追加")]
+        for before, after, kind in cases:
+            self.assertEqual(kinds(preserve_check.check(before, after), "警告"), [kind], before)
+
+    def test_change_in_one_of_similar_sentences_warns(self):
+        result = preserve_check.check("Aを削除しない。Bを削除しない。", "Aを削除する。Bを削除しない。")
+        self.assertEqual(kinds(result, "警告"), ["否定の語の消失"])
+
+    def test_prohibition_turned_into_obligation_warns(self):
+        result = preserve_check.check("設定を変更してはならない。", "設定を変更しなければならない。")
+        self.assertIn("禁止の語の消失", kinds(result, "警告"))
+
+    def test_date_separator_change_keeps_numbers(self):
+        result = preserve_check.check("期限は2026-12-24です。", "期限は2026/12/24です。")
+        self.assertEqual(result["失敗"], [])
+
+    def test_fixes_the_skill_asks_for_pass(self):
+        cases = [("失敗するかもしれない可能性があります。", "失敗する可能性があります。"),
+                 ("見積書はご覧になられましたか。", "見積書はご覧になりましたか。"),
+                 ("原因じゃないかなと思っています。", "原因ではないかと考えています。")]
+        for before, after in cases:
+            self.assertEqual(preserve_check.check(before, after), {"失敗": [], "警告": []}, before)
+
     def test_deleted_sentence_warns(self):
         before = "移行は完了しました。残りは権限の確認だけです。"
         after = "移行は完了しました。"
@@ -79,6 +114,9 @@ class PreserveCheckTest(unittest.TestCase):
             missing = subprocess.run([sys.executable, str(SCRIPT), "--before", str(root / "none.md"),
                                       "--after", str(root / "same-a.md")], capture_output=True, text=True)
             self.assertEqual(missing.returncode, 3)
+            no_after = subprocess.run([sys.executable, str(SCRIPT), "--before", str(root / "same-b.md")],
+                                      capture_output=True, text=True)
+            self.assertEqual(no_after.returncode, 3)
 
 
 if __name__ == "__main__":
