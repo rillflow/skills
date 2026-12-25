@@ -107,6 +107,16 @@ class PreserveCheckTest(unittest.TestCase):
             no_after = subprocess.run([sys.executable, str(SCRIPT), "--before", str(root / "same-b.md")],
                                       capture_output=True, text=True)
             self.assertEqual(no_after.returncode, 3)
+            (root / "sjis.md").write_bytes("上限は30件です。".encode("cp932"))
+            unreadable = subprocess.run([sys.executable, str(SCRIPT), "--before", str(root / "sjis.md"),
+                                         "--after", str(root / "same-a.md")], capture_output=True, text=True)
+            self.assertEqual(unreadable.returncode, 3)
+
+    def test_tilde_fence_only_at_line_start(self):
+        result = preserve_check.check("~~~\na > 1\n~~~\n", "~~~\na < 1\n~~~\n")
+        self.assertEqual(kinds(result, "失敗"), ["コードの消失", "コードの追加"])
+        result = preserve_check.check("了解です~~~ 明日やりますね~~~", "了解です~~~ 明日対応しますね~~~")
+        self.assertEqual(result["失敗"], [])
 
 
 if __name__ == "__main__":

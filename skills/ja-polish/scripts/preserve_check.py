@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 URL = re.compile(r"https?://(?:(?!https?://)[A-Za-z0-9\-._~:/?#@!$&'*+,;=%])+")
-CODE = re.compile(r"```.*?```|~~~.*?~~~|(`+)[^\n]+?\1(?!`)", re.S)
+CODE = re.compile(r"```.*?```|^~~~.*?^~~~|(`+)[^\n]+?\1(?!`)", re.S | re.M)
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[./-][A-Za-z0-9_]+)*")
 NUMBER = re.compile(r"(?:(?<![\d時分秒年月日度人件個回%])-)?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)*")
 GROUPED = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
