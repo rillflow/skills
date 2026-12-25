@@ -113,7 +113,7 @@ class PreserveCheckTest(unittest.TestCase):
             self.assertEqual(unreadable.returncode, 3)
 
     def test_tilde_fence_only_at_line_start(self):
-        result = preserve_check.check("~~~\na > 1\n~~~\n", "~~~\na < 1\n~~~\n")
+        result = preserve_check.check("1. 設定\n   ~~~\n   a > 1\n   ~~~\n", "1. 設定\n   ~~~\n   a < 1\n   ~~~\n")
         self.assertEqual(kinds(result, "失敗"), ["コードの消失", "コードの追加"])
         result = preserve_check.check("了解です~~~ 明日やりますね~~~", "了解です~~~ 明日対応しますね~~~")
         self.assertEqual(result["失敗"], [])
