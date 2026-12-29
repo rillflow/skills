@@ -136,6 +136,7 @@ scripts/ask.sh <codex|claude> --prompt-file <F> --out-dir <D> [--cwd <dir>] [--t
 
 - `<D>/<side>-<時刻>-<pid>`を接頭辞として`.out`（応答本文）・`.err`（stderr）・`.meta.json`を残す。台帳には`.out`のパスと、metaの`model_observed`・`model_observed_source`・`started_at`・`elapsed_sec`・`status`・`exit_code`を写す。
 - `--model`を省くと、両側ともCLIの既定モデルを使う。明示モデルから別モデルへ自動で切り替えない。
+- 呼び出す時点で利用者の指定や実行環境の指針が相手のモデルを定めている場合は、そのモデルIDを`--model`で渡す。記憶や過去の記録にあるモデル名で補わない。
 - `--codex-record`は許可された同じ呼出の個別記録を指定する場合だけ使う。未指定なら記録を探索しない。モデルを観測できなければ未確認として終了する。
 - 利用者の指定や実行環境の指針が別の強度を定める作業では、`--effort`を明示する。
 - 出力の後に書き込みの点検を求めるフックが動く環境では、環境変数`CROSS_CHECK_HOOK_REPLY`に点検の定型句を設定する。未設定のまま相手の応答が点検の定型句だけになった場合は、その側の独立判断を未取得とする。
